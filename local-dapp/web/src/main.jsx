@@ -18,7 +18,57 @@ function fitFont(ctx, text, weight, maxPx, family, maxWidth) {
   do { ctx.font = `${weight} ${size}px ${family}`; size -= 2; } while (ctx.measureText(text).width > maxWidth && size > 18);
 }
 
+// Template: public/certificate-templates/dsce.jpeg (2000x1414 design). Positions are
+// ratios of the image size, so any resolution of the same design works.
+const TEMPLATE_SRC = "/certificate-templates/dsce.jpeg";
+let templateImg = null;
+const templateReady = new Promise((resolve) => {
+  const img = new Image();
+  img.onload = () => { templateImg = img; resolve(img); };
+  img.onerror = () => resolve(null);
+  img.src = TEMPLATE_SRC;
+});
+
+function drawOnTemplate(c, img) {
+  const W = img.naturalWidth, H = img.naturalHeight, s = W / 2000;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0, W, H);
+  ctx.textAlign = "center";
+
+  // Student name on the gold line
+  ctx.fillStyle = "#8a0a1a";
+  fitFont(ctx, c.studentName, "italic 700", 92 * s, "Georgia", 1100 * s);
+  ctx.fillText(c.studentName, W / 2, 680 * s);
+
+  // Dynamic college name replaces the "DSCE, Bangalore" pill text
+  ctx.fillStyle = "#8a0a1a";
+  ctx.fillRect(770 * s, 909 * s, 460 * s, 60 * s);
+  ctx.fillStyle = "#fff";
+  fitFont(ctx, c.collegeShort || c.collegeName, "700", 36 * s, "Arial", 430 * s);
+  ctx.fillText(c.collegeShort || c.collegeName, W / 2, 951 * s);
+
+  // IDs line
+  ctx.fillStyle = "#333";
+  ctx.font = `600 ${20 * s}px Arial`;
+  ctx.fillText(`Certificate ID: ${c.certificateId}   |   Student ID: ${c.studentId}   |   College ID: ${c.collegeId}   |   NFT #${c.tokenId}`, W / 2, 1012 * s);
+
+  // QR between signature and medal
+  const qr = qrcode(0, "M"); qr.addData(c.verifyText); qr.make();
+  const n = qr.getModuleCount(), size = 170 * s, x0 = 1300 * s, y0 = 880 * s, m = size / n;
+  ctx.fillStyle = "#fff"; ctx.fillRect(x0 - 8 * s, y0 - 8 * s, size + 16 * s, size + 16 * s);
+  ctx.fillStyle = "#000";
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) ctx.fillRect(x0 + k * m, y0 + r * m, Math.ceil(m), Math.ceil(m));
+  ctx.fillStyle = "#333"; ctx.font = `${15 * s}px Arial`;
+  ctx.fillText("Scan to verify", x0 + size / 2, y0 + size + 26 * s);
+  return canvas;
+}
+
+const SHORT_NAMES = { "dayananda sagar college of engineering": "DSCE, Bangalore" };
 function drawCertificate(c) {
+  c = { ...c, collegeShort: SHORT_NAMES[String(c.collegeName).toLowerCase()] };
+  if (templateImg) return drawOnTemplate(c, templateImg);
   const W = 1600, H = 1131;
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
