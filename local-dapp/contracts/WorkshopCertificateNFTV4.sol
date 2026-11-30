@@ -1,19 +1,4 @@
 // SPDX-License-Identifier: MIT
-// WorkshopCertificateNFT v4 — gas-optimised v3.
-// - Solidity 0.8.30, EVM "osaka", OpenZeppelin Contracts v5.6.1
-//
-// Same security model as v3 (issuer-only minting, admin/issuer split, soulbound, revocation,
-// admin-only normalised colleges, pause, daily cap, one certificate per student key, request
-// idempotency). What changed is what each certificate STORES:
-//
-//   stored per certificate : certificateId, studentId, studentName, studentKey (so revoke can free
-//                            the USN), and one packed slot {collegeNumber, issueDate, revoked}.
-//   by reference           : collegeId / collegeName are read from the college record (stored once
-//                            per college, not copied into every certificate)
-//   no longer stored       : metadata JSON (tokenURI is built on read), eventId, dataHash copy,
-//                            mintedTo (== ownerOf, tokens are soulbound),
-//                            certificateId => tokenId lookup (parsed from the ID on read)
-//   kept as lookups        : dataHash => tokenId (idempotency), studentKey => tokenId (one per USN)
 pragma solidity 0.8.30;
 
 import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
@@ -39,7 +24,6 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
         bool active;
     }
 
-    /// Stored record. collegeNumber + issueDate + revoked share one storage slot.
     struct CertificateRecord {
         string certificateId;
         string studentId;
@@ -48,10 +32,9 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
         uint64 issueDate;
         bool revoked;
         bytes32 studentKey;
-        string revokeReason; // empty at mint (not written); set only on revoke
+        string revokeReason;
     }
 
-    /// What getCertificate() returns: the record plus the college fields resolved by reference.
     struct Certificate {
         string certificateId;
         string studentId;
@@ -70,8 +53,8 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
     mapping(bytes32 => uint256) public collegeNumberByKey;
     mapping(uint256 => College) private _colleges;
     mapping(uint256 => CertificateRecord) private _certs;
-    mapping(bytes32 => uint256) public tokenIdByDataHash;   // request idempotency
-    mapping(bytes32 => uint256) public tokenIdByStudentKey; // one active certificate per student
+    mapping(bytes32 => uint256) public tokenIdByDataHash;
+    mapping(bytes32 => uint256) public tokenIdByStudentKey;
 
     uint256 public dailyCap;
     mapping(uint256 => uint256) public issuedOnDay;
@@ -92,8 +75,6 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
         emit DailyCapChanged(0, 500);
     }
 
-    // ------------------------------------------------------------------ helpers
-
     function _pad(uint256 v, uint256 width) internal pure returns (string memory) {
         bytes memory s = bytes(v.toString());
         if (s.length >= width) return string(s);
@@ -103,7 +84,6 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
         return string(out);
     }
 
-    /// Rejects characters that would break the on-chain JSON metadata: '"', '\' and control chars.
     function _safeText(string calldata s) internal pure returns (bool) {
         bytes calldata b = bytes(s);
         for (uint256 i = 0; i < b.length; i++) {
@@ -113,7 +93,6 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
         return true;
     }
 
-    /// Trim, collapse internal whitespace, lowercase ASCII. Used only for the college lookup key.
     function normalize(string memory input) public pure returns (string memory) {
         bytes memory b = bytes(input);
         bytes memory out = new bytes(b.length);
@@ -142,8 +121,6 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
     function collegeKey(string memory name) public pure returns (bytes32) {
         return keccak256(bytes(normalize(name)));
     }
-
-    // ------------------------------------------------------------------ colleges (admin)
 
     function registerCollege(string calldata name) external onlyRole(DEFAULT_ADMIN_ROLE) returns (string memory) {
         require(_safeText(name), "Bad college name");
@@ -175,8 +152,6 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
         return _colleges[collegeNumberByKey[collegeKey(name)]];
     }
 
-    // ------------------------------------------------------------------ issuing
-
     function issueCertificate(
         address to,
         string calldata studentName,
@@ -198,7 +173,6 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
         require(col.number != 0, "Unknown college");
         require(col.active, "College inactive");
 
-        // ---- effects (all state before the mint) ----
         issuedOnDay[day] += 1;
         uint256 studentNo = ++col.studentCount;
         tokenId = ++_tokenIdCounter;
@@ -215,9 +189,7 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
         c.collegeNumber = uint32(collegeNumber);
         c.issueDate = uint64(block.timestamp);
         c.studentKey = studentKey;
-        // revoked=false and revokeReason="" are the zero defaults — nothing to write.
 
-        // ---- interaction-free mint (no onERC721Received callback) ----
         _mint(to, tokenId);
         emit CertificateMinted(tokenId, to, certId);
     }
@@ -245,8 +217,6 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
     function pause() external onlyRole(DEFAULT_ADMIN_ROLE) { _pause(); }
     function unpause() external onlyRole(DEFAULT_ADMIN_ROLE) { _unpause(); }
 
-    // ------------------------------------------------------------------ views
-
     function getCertificate(uint256 tokenId) public view returns (Certificate memory) {
         require(_ownerOf(tokenId) != address(0), "No such token");
         CertificateRecord storage r = _certs[tokenId];
@@ -257,8 +227,6 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
         );
     }
 
-    /// Resolves "CERT-COL0001-000123" -> 123 by parsing the trailing number and confirming the
-    /// stored ID matches exactly. Returns 0 if the ID does not exist (replaces a stored mapping).
     function tokenIdByCertificateId(string calldata certificateId) external view returns (uint256) {
         bytes calldata b = bytes(certificateId);
         if (b.length < 8 || b.length > 40) return 0;
@@ -266,7 +234,7 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
         uint256 id;
         uint256 mul = 1;
         while (i > 0 && b[i - 1] >= "0" && b[i - 1] <= "9") {
-            if (b.length - i >= 18) return 0; // guard overflow
+            if (b.length - i >= 18) return 0;
             id += (uint8(b[i - 1]) - 48) * mul;
             mul *= 10;
             i--;
@@ -283,7 +251,6 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
     function totalMinted() external view returns (uint256) { return _tokenIdCounter; }
     function totalSupply() external view returns (uint256) { return _tokenIdCounter; }
 
-    /// ERC-721 metadata built on read from the stored record (nothing extra stored at mint).
     function tokenURI(uint256 tokenId) public view override returns (string memory) {
         Certificate memory c = getCertificate(tokenId);
         string memory attrs = string.concat(
@@ -302,8 +269,6 @@ contract WorkshopCertificateNFTV4 is ERC721, AccessControl, Pausable {
         );
         return string.concat("data:application/json;base64,", Base64.encode(bytes(json)));
     }
-
-    // ------------------------------------------------------------------ soulbound
 
     function _update(address to, uint256 tokenId, address auth) internal override returns (address) {
         address from = _ownerOf(tokenId);
