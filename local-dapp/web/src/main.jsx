@@ -41,6 +41,18 @@ function drawOnTemplate(c, img) {
   ctx.fillStyle = "#8a0a1a";
   fitFont(ctx, c.studentName, "700", 84 * s, "Georgia, 'Times New Roman', serif", 1080 * s);
   ctx.fillText(c.studentName, W / 2, 672 * s);
+
+  // Small QR + certificate ID in the empty white area under the top-left logo
+  const qr = qrcode(0, "M"); qr.addData(c.verifyText); qr.make();
+  const n = qr.getModuleCount(), size = 140 * s, x0 = 100 * s, y0 = 262 * s, m = size / n;
+  ctx.fillStyle = "#fff"; ctx.fillRect(x0 - 6 * s, y0 - 6 * s, size + 12 * s, size + 12 * s);
+  ctx.fillStyle = "#111";
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) ctx.fillRect(x0 + k * m, y0 + r * m, Math.ceil(m), Math.ceil(m));
+  const cx = x0 + size / 2;
+  ctx.fillStyle = "#555"; ctx.font = `${12 * s}px Arial`;
+  ctx.fillText("Scan to verify", cx, y0 + size + 24 * s);
+  ctx.fillStyle = "#8a0a1a"; ctx.font = `700 ${13 * s}px Arial`;
+  ctx.fillText(c.certificateId, cx, y0 + size + 44 * s);
   return canvas;
 }
 
@@ -201,7 +213,7 @@ function App() {
         issueDate: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" }),
         txHash
       };
-      data.verifyText = `${EXPLORER}/token/${contractInfo.address}?a=${data.tokenId} | ${data.certificateId}`;
+      data.verifyText = `${EXPLORER}/token/${contractInfo.address}?a=${data.tokenId}`;
       const canvas = drawCertificate(data);
       canvasRef.current = canvas;
       setResult({ ...data, image: canvas.toDataURL("image/png") });
@@ -219,7 +231,7 @@ function App() {
 
   const regenerate = async (row) => {
     const data = { ...row, tokenId: Number(row.tokenId), issueDate: new Date(Number(row.issueDate) * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" }) };
-    data.verifyText = `${EXPLORER}/token/${contractInfo.address}?a=${data.tokenId} | ${data.certificateId}`;
+    data.verifyText = `${EXPLORER}/token/${contractInfo.address}?a=${data.tokenId}`;
     setResult({ ...data, image: drawCertificate(data).toDataURL("image/png") });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
