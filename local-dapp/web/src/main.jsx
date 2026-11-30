@@ -42,16 +42,16 @@ function drawOnTemplate(c, img) {
   fitFont(ctx, c.studentName, "700", 84 * s, "Georgia, 'Times New Roman', serif", 1080 * s);
   ctx.fillText(c.studentName, W / 2, 672 * s);
 
-  // Small QR + certificate ID in the empty white area under the top-left logo
+  // Small QR + certificate ID in the bottom-left corner, under the left ribbon
   const qr = qrcode(0, "M"); qr.addData(c.verifyText); qr.make();
-  const n = qr.getModuleCount(), size = 140 * s, x0 = 100 * s, y0 = 262 * s, m = size / n;
+  const n = qr.getModuleCount(), size = 130 * s, x0 = 75 * s, y0 = 1185 * s, m = size / n;
   ctx.fillStyle = "#fff"; ctx.fillRect(x0 - 6 * s, y0 - 6 * s, size + 12 * s, size + 12 * s);
   ctx.fillStyle = "#111";
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) ctx.fillRect(x0 + k * m, y0 + r * m, Math.ceil(m), Math.ceil(m));
   const cx = x0 + size / 2;
-  ctx.fillStyle = "#555"; ctx.font = `${12 * s}px Arial`;
+  ctx.fillStyle = "#fff"; ctx.font = `${12 * s}px Arial`;
   ctx.fillText("Scan to verify", cx, y0 + size + 24 * s);
-  ctx.fillStyle = "#8a0a1a"; ctx.font = `700 ${13 * s}px Arial`;
+  ctx.fillStyle = "#fff"; ctx.font = `700 ${13 * s}px Arial`;
   ctx.fillText(c.certificateId, cx, y0 + size + 44 * s);
   return canvas;
 }
