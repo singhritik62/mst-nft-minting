@@ -1,40 +1,149 @@
-// Gasless relayer: signs issueCertificate() with the owner key held in Vercel env vars.
-// Env: PRIVATE_KEY, RPC_URL (optional, defaults to MST testnet)
-const { JsonRpcProvider, Wallet, Contract, isAddress, isHexString } = require("ethers");
-const contractInfo = require("../src/contract.json");
+// POST /api/mint — gasless certificate claim.
+// Body: { studentName, usn, collegeNumber, requestId (UUID), accessCode, recipient? }
+//
+// Responses:
+//   200 { status: "confirmed", ...certificate }            minted (or this requestId was already minted)
+//   202 { status: "pending", requestId, txHash }           sent; poll /api/status?requestId=…
+//   409 { error, status: "already_claimed", certificate }  this USN already has a certificate
+//   400/401/429/503                                        validation / access / rate limit / relayer state
+//
+// Guarantees (manager checklist):
+//   * Idempotent: requestId -> dataHash; the contract refuses a second mint for the same dataHash,
+//     and a retried request returns the existing certificate.
+//   * One per student: HMAC(college, USN) studentKey enforced on-chain.
+//   * Drain protection: access code + per-IP and per-USN rate limits + on-chain daily cap
+//     + refuses to send when the relayer balance is below MIN_RELAYER_BALANCE.
+//   * Nonce-safe: sequential sending per instance, retry on nonce errors.
+const { isAddress } = require("ethers");
+const L = require("./_lib");
 
-const RPC = process.env.RPC_URL || "https://mariorpc.mstblockchain.com";
+const inflight = new Map(); // requestId -> Promise<{code, body}> (same-instance duplicate submits share one mint)
 
-module.exports = async (req, res) => {
-  if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
-  if (!process.env.PRIVATE_KEY) return res.status(500).json({ error: "Relayer not configured" });
-  try {
-    const b = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
-    const studentName = String(b.studentName || "").trim();
-    const collegeName = String(b.collegeName || "").trim();
-    const eventId = String(b.eventId || "").trim();
-    const tokenURI = String(b.tokenURI || "");
-    if (!studentName || studentName.length > 80) return res.status(400).json({ error: "Student name required (max 80 chars)" });
-    if (!collegeName || collegeName.length > 150) return res.status(400).json({ error: "College name required (max 150 chars)" });
-    if (!eventId || eventId.length > 64) return res.status(400).json({ error: "Invalid event" });
-    if (!isHexString(b.dataHash, 32)) return res.status(400).json({ error: "Invalid data hash" });
-    if (!tokenURI.startsWith("data:application/json;base64,") || tokenURI.length > 4000) return res.status(400).json({ error: "Invalid token URI" });
+async function processMint(b) {
+  const { wallet, reader, contract } = L.getClients();
+  const studentName = L.cleanName(b.studentName);
+  const usn = L.normalizeUsn(b.usn);
+  const collegeNumber = Number(b.collegeNumber);
+  const dataHash = L.dataHashFor(b.requestId);
+  const studentKey = L.studentKeyFor(collegeNumber, usn);
 
-    const pk = process.env.PRIVATE_KEY.startsWith("0x") ? process.env.PRIVATE_KEY : "0x" + process.env.PRIVATE_KEY;
-    const wallet = new Wallet(pk, new JsonRpcProvider(RPC));
-    const recipient = b.recipient && isAddress(b.recipient) ? b.recipient : wallet.address;
-    const c = new Contract(contractInfo.address, contractInfo.abi, wallet);
+  // 1. Idempotency — this exact request already minted?
+  const existing = Number(await reader.tokenIdByDataHash(dataHash));
+  if (existing) return { code: 200, body: await L.certificateResponse(existing, { duplicateRequest: true }) };
 
-    const tx = await c.issueCertificate(recipient, studentName, collegeName, eventId, b.dataHash, tokenURI);
-    const receipt = await tx.wait();
-    const ev = receipt.logs.map((l) => { try { return c.interface.parseLog(l); } catch { return null; } })
-      .find((l) => l && l.name === "CertificateMinted");
-    const a = ev.args;
-    return res.status(200).json({
-      txHash: tx.hash, tokenId: Number(a.tokenId), certificateId: a.certificateId, studentId: a.studentId,
-      studentName: a.studentName, collegeId: a.collegeId, collegeName: a.collegeName, recipient
-    });
-  } catch (e) {
-    return res.status(500).json({ error: e.shortMessage || e.reason || e.message });
+  // 2. One per student.
+  const claimed = Number(await reader.tokenIdByStudentKey(studentKey));
+  if (claimed) {
+    return {
+      code: 409,
+      body: { status: "already_claimed", error: "A certificate has already been issued for this USN.", certificate: await L.certificateResponse(claimed) }
+    };
   }
-};
+
+  // 3. Relayer / contract state — fail fast with clear messages.
+  const h = await L.health();
+  if (h.paused) return { code: 503, body: { error: "Issuing is paused by the organiser." } };
+  if (!h.authorized) return { code: 503, body: { error: "Relayer is not authorised to issue." } };
+  if (h.lowBalance) return { code: 503, body: { error: "Relayer is low on gas — please contact the organiser." } };
+  if (h.capReached) return { code: 503, body: { error: "Today's certificate limit has been reached. Please try again tomorrow." } };
+
+  const college = await reader.getCollege(collegeNumber);
+  if (Number(college.number) === 0) return { code: 400, body: { error: "Unknown college" } };
+  if (!college.active) return { code: 400, body: { error: "College is not accepting certificates" } };
+
+  const recipient = b.recipient || wallet.address;
+  const issuedAt = new Date().toISOString();
+  const metadata = {
+    name: `Certificate — ${studentName}`,
+    description: `Certificate of completion for ${studentName}, ${college.name}. Issued on MST Blockchain.`,
+    attributes: [
+      { trait_type: "Student", value: studentName },
+      { trait_type: "College", value: college.name },
+      { trait_type: "College ID", value: college.collegeId },
+      { trait_type: "Event", value: L.cfg.eventId },
+      { trait_type: "Issued On", value: issuedAt }
+    ]
+  };
+  const tokenURI = "data:application/json;base64," + Buffer.from(JSON.stringify(metadata)).toString("base64");
+
+  // 4. Send (nonce-safe), then wait briefly for confirmation.
+  const tx = await L.sendWithRetry(() =>
+    contract.issueCertificate(recipient, studentName, collegeNumber, studentKey, L.cfg.eventId, dataHash, tokenURI)
+  );
+  const receipt = await Promise.race([
+    tx.wait(),
+    new Promise((resolve) => setTimeout(() => resolve(null), L.cfg.receiptWaitMs))
+  ]);
+  if (!receipt) return { code: 202, body: { status: "pending", requestId: b.requestId, txHash: tx.hash } };
+
+  const tokenId = Number(await reader.tokenIdByDataHash(dataHash));
+  return { code: 200, body: await L.certificateResponse(tokenId, { txHash: tx.hash }) };
+}
+
+async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
+  const cfgErr = L.configError();
+  if (cfgErr) {
+    console.error("relayer config:", cfgErr);
+    return res.status(503).json({ error: "Relayer not configured" });
+  }
+
+  const ip = L.clientIp(req);
+  if (L.rateLimited(`ip:${ip}`)) return res.status(429).json({ error: "Too many requests — wait a minute and try again." });
+
+  const b = L.parseBody(req);
+  if (!b) return res.status(400).json({ error: "Invalid JSON" });
+  if (!L.codeMatches(b.accessCode, process.env.RELAYER_ACCESS_CODE)) return res.status(401).json({ error: "Invalid access code" });
+
+  const studentName = L.cleanName(b.studentName);
+  if (!studentName || studentName.length > 100) return res.status(400).json({ error: "Student name required (max 100 characters)" });
+  const usn = L.normalizeUsn(b.usn);
+  if (!L.USN_RE.test(usn)) return res.status(400).json({ error: "Enter a valid USN / Roll No. (5–20 letters and digits)" });
+  const collegeNumber = Number(b.collegeNumber);
+  if (!Number.isInteger(collegeNumber) || collegeNumber < 1) return res.status(400).json({ error: "Select a college" });
+  if (!L.REQUEST_ID_RE.test(String(b.requestId || ""))) return res.status(400).json({ error: "Invalid request ID" });
+  if (b.recipient && !isAddress(b.recipient)) return res.status(400).json({ error: "Invalid wallet address" });
+
+  // Per-USN cooldown: repeated hammering for one student (beyond normal retries) is throttled.
+  if (L.rateLimited(`usn:${collegeNumber}:${usn}`, 5, 10 * 60_000)) {
+    return res.status(429).json({ error: "Too many attempts for this USN — wait 10 minutes." });
+  }
+
+  const key = String(b.requestId).toLowerCase();
+  if (!inflight.has(key)) {
+    inflight.set(key, processMint(b).finally(() => setTimeout(() => inflight.delete(key), 60_000)));
+  }
+
+  try {
+    const { code, body } = await inflight.get(key);
+    return res.status(code).json(body);
+  } catch (e) {
+    inflight.delete(key);
+    const name = L.errorName(e);
+    const msg = `${name} ${e.shortMessage || e.reason || e.message || ""}`;
+    console.error("relayer error:", msg); // details stay server-side
+    // Lost a race with a parallel instance for the same request/student — report the real outcome.
+    try {
+      const { reader } = L.getClients();
+      if (/Duplicate request/.test(msg)) {
+        const t = Number(await reader.tokenIdByDataHash(L.dataHashFor(b.requestId)));
+        if (t) return res.status(200).json(await L.certificateResponse(t, { duplicateRequest: true }));
+        return res.status(202).json({ status: "pending", requestId: b.requestId });
+      }
+      if (/Already claimed/.test(msg)) {
+        const t = Number(await reader.tokenIdByStudentKey(L.studentKeyFor(collegeNumber, usn)));
+        return res.status(409).json({ status: "already_claimed", error: "A certificate has already been issued for this USN.", certificate: t ? await L.certificateResponse(t) : null });
+      }
+    } catch {}
+    if (/insufficient funds/i.test(msg)) return res.status(503).json({ error: "Relayer is low on gas — please contact the organiser." });
+    if (/EnforcedPause/.test(msg)) return res.status(503).json({ error: "Issuing is paused by the organiser." });
+    if (/AccessControl/.test(msg)) return res.status(503).json({ error: "Relayer is not authorised to issue." });
+    if (/Daily cap reached/.test(msg)) return res.status(503).json({ error: "Today's certificate limit has been reached. Please try again tomorrow." });
+    if (/College inactive/.test(msg)) return res.status(400).json({ error: "College is not accepting certificates" });
+    return res.status(500).json({ error: "Mint failed — please try again (your request will not be duplicated)." });
+  }
+}
+
+module.exports = handler;
+module.exports._resetForTests = () => { inflight.clear(); L.resetForTests(); };

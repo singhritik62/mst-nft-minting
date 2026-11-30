@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Upgraded certificate contract (v2).
-// - Solidity 0.8.20, EVM "paris", OpenZeppelin v4.9.6 (MST testnet compatible: no MCOPY)
+// - Solidity 0.8.20, EVM "paris", OpenZeppelin v4.9.6 (written for the pre-Osaka MST chain: no MCOPY)
 // - Colleges are registered on-chain and get a unique College ID (COL-0001, COL-0002, ...)
 // - Every certificate gets a unique Student ID (STU-COL0001-000001) and
 //   Certificate ID (CERT-COL0001-000001) generated on-chain.

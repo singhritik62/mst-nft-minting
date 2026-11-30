@@ -1,13 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserProvider, Contract, JsonRpcProvider, keccak256, toUtf8Bytes, isAddress } from "ethers";
+import { BrowserProvider, Contract, JsonRpcProvider, isAddress } from "ethers";
 import qrcode from "qrcode-generator";
 import contractInfo from "./contract.json";
 
-const CHAIN_ID = 4646;
-const RPC = "https://mariorpc.mstblockchain.com";
-const EXPLORER = "https://mstscan.com";
-const DEFAULT_COLLEGE = "Dayananda Sagar College of Engineering";
+const CHAIN_ID = contractInfo.chainId;
+const RPC = contractInfo.rpc;
+const EXPLORER = contractInfo.explorer;
 const ORGANIZER = "Masterstroke Technosoft Pvt. Ltd.";
 
 const readContract = new Contract(contractInfo.address, contractInfo.abi, new JsonRpcProvider(RPC));
@@ -56,9 +55,8 @@ function drawOnTemplate(c, img) {
   return canvas;
 }
 
-const SHORT_NAMES = { "dayananda sagar college of engineering": "DSCE, Bangalore" };
-function drawCertificate(c) {
-  c = { ...c, collegeShort: SHORT_NAMES[String(c.collegeName).toLowerCase()] };
+async function drawCertificate(c) {
+  await templateReady;
   if (templateImg) return drawOnTemplate(c, templateImg);
   const W = 1600, H = 1131;
   const canvas = document.createElement("canvas");
@@ -114,114 +112,381 @@ function drawCertificate(c) {
   return canvas;
 }
 
+
 // ---------- app ----------
+const fmtDate = (secs) =>
+  new Date(Number(secs) * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
+const verifyUrl = (certId) => `${window.location.origin}/?verify=${encodeURIComponent(certId)}`;
+const toData = (row) => ({
+  tokenId: Number(row.tokenId),
+  certificateId: row.certificateId,
+  studentId: row.studentId,
+  studentName: row.studentName,
+  collegeId: row.collegeId,
+  collegeName: row.collegeName,
+  mintedTo: row.mintedTo,
+  revoked: row.revoked,
+  revokeReason: row.revokeReason,
+  issueDate: row.issueDate ? fmtDate(row.issueDate) : "",
+  verifyText: verifyUrl(row.certificateId)
+});
+const ERROR_TEXT = {
+  Soulbound: "Certificates cannot be transferred.",
+  EnforcedPause: "Issuing is paused.",
+  AccessControlUnauthorizedAccount: "This wallet is not authorised for that action.",
+  ERC721NonexistentToken: "Certificate not found."
+};
+// Decodes custom errors from revert data (ethers can't always do this on wallet sends).
+const errText = (e) => {
+  let name = e?.revert?.name;
+  const data = e?.data || e?.info?.error?.data?.data || e?.error?.data;
+  if (!name && typeof data === "string" && data.startsWith("0x")) {
+    try { name = readContract.interface.parseError(data)?.name; } catch {}
+  }
+  if (name) return ERROR_TEXT[name] || name;
+  if (e?.code === "ACTION_REJECTED") return "Transaction rejected in wallet.";
+  return e?.reason || e?.shortMessage || e?.message || String(e);
+};
+
+async function loadCertificate(tokenId) {
+  const c = (await readContract.getCertificate(tokenId)).toObject();
+  return { tokenId: Number(tokenId), ...c };
+}
+
+// ---------- verification page (/?verify=CERT-…) ----------
+function VerifyView({ certId, S }) {
+  const [state, setState] = useState({ status: "loading" });
+  useEffect(() => {
+    (async () => {
+      try {
+        const tokenId = Number(await readContract.tokenIdByCertificateId(certId));
+        if (!tokenId) return setState({ status: "notfound" });
+        const row = await loadCertificate(tokenId);
+        const owner = await readContract.ownerOf(tokenId);
+        setState({ status: row.revoked ? "revoked" : "valid", row, owner });
+      } catch (e) {
+        setState({ status: "error", error: errText(e) });
+      }
+    })();
+  }, [certId]);
+
+  const { status, row, owner } = state;
+  return (
+    <div style={S.card}>
+      <h2 style={{ marginTop: 0 }}>Certificate Verification</h2>
+      <div style={{ ...S.mono, color: "#aaa", marginBottom: 16 }}>{certId}</div>
+      {status === "loading" && <div>Checking MST Blockchain…</div>}
+      {status === "notfound" && <div style={{ color: "#f66", fontSize: 18 }}>✕ No certificate with this ID exists on-chain.</div>}
+      {status === "error" && <div style={{ color: "#f66" }}>Could not verify: {state.error}</div>}
+      {row && (
+        <>
+          {status === "valid" && <div style={{ color: "#8f8", fontSize: 20, fontWeight: 700 }}>✔ Authentic — issued on MST Blockchain</div>}
+          {status === "revoked" && (
+            <div style={{ color: "#f66", fontSize: 20, fontWeight: 700 }}>
+              ✕ REVOKED{row.revokeReason ? ` — ${row.revokeReason}` : ""}
+            </div>
+          )}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 16, fontSize: 14 }}>
+            <div>Student: <b>{row.studentName}</b></div>
+            <div>Student ID: <b style={S.mono}>{row.studentId}</b></div>
+            <div>College: <b>{row.collegeName}</b></div>
+            <div>College ID: <b style={S.mono}>{row.collegeId}</b></div>
+            <div>Issued: <b>{fmtDate(row.issueDate)}</b></div>
+            <div>NFT Token: <b>#{row.tokenId}</b></div>
+            <div style={{ gridColumn: "1 / -1" }}>Holder: <span style={S.mono}>{owner}</span></div>
+            <div style={{ gridColumn: "1 / -1" }}>
+              Contract:{" "}
+              <a style={{ ...S.mono, color: "#f66" }} target="_blank" rel="noreferrer" href={`${EXPLORER}/address/${contractInfo.address}`}>
+                {contractInfo.address}
+              </a>
+            </div>
+          </div>
+        </>
+      )}
+      <div style={{ marginTop: 20 }}><a href="/" style={{ color: "#f66" }}>← Back to minting</a></div>
+    </div>
+  );
+}
+
+// ---------- admin panel (wallets with DEFAULT_ADMIN_ROLE / ISSUER_ROLE) ----------
+function AdminPanel({ roles, S, onChange }) {
+  const [newCollege, setNewCollege] = useState("");
+  const [revokeId, setRevokeId] = useState("");
+  const [reason, setReason] = useState("");
+  const [cap, setCap] = useState("");
+  const [health, setHealth] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const loadHealth = async () => {
+    try {
+      const r = await fetch("/api/health");
+      setHealth(await r.json());
+    } catch { setHealth({ error: "Relayer unreachable" }); }
+  };
+  useEffect(() => { loadHealth(); const t = setInterval(loadHealth, 30_000); return () => clearInterval(t); }, []);
+
+  const run = async (label, fn) => {
+    setMsg(""); setBusy(true);
+    try {
+      const signer = await new BrowserProvider(window.ethereum).getSigner();
+      const c = new Contract(contractInfo.address, contractInfo.abi, signer);
+      const tx = await fn(c);
+      setMsg(`${label}: waiting for confirmation…`);
+      await tx.wait();
+      setMsg(`✔ ${label} done`);
+      onChange();
+      loadHealth();
+    } catch (e) {
+      setMsg(`✕ ${label} failed: ${errText(e)}`);
+    } finally { setBusy(false); }
+  };
+
+  const revoke = async () => {
+    const id = revokeId.trim();
+    const tokenId = /^\d+$/.test(id) ? Number(id) : Number(await readContract.tokenIdByCertificateId(id));
+    if (!tokenId) return setMsg("✕ Certificate not found");
+    run(`Revoke #${tokenId}`, (c) => c.revokeCertificate(tokenId, reason.trim()));
+  };
+
+  const H = health;
+  return (
+    <div style={{ ...S.card, borderColor: "#6a5200" }}>
+      <h3 style={{ marginTop: 0, color: "#fc0" }}>Admin {roles.admin && roles.issuer ? "& Issuer" : roles.admin ? "" : "(Issuer)"}</h3>
+
+      <div style={{ background: "#0c0c0c", border: `1px solid ${H?.ok ? "#2d5" : "#a33"}`, borderRadius: 10, padding: 14, fontSize: 14 }}>
+        <b>Relayer health</b>{" "}
+        {!H ? "loading…" : H.error && !H.relayer ? <span style={{ color: "#f66" }}>{H.error}</span> : (
+          <>
+            {H.ok ? <span style={{ color: "#8f8" }}>● OK</span> : <span style={{ color: "#f66" }}>● ATTENTION</span>}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 8 }}>
+              <div>Wallet: <span style={S.mono}>{H.relayer}</span></div>
+              <div>Balance: <b style={{ color: H.lowBalance ? "#f66" : "#fff" }}>{Number(H.balance).toFixed(4)} {contractInfo.currency || "MSTC"}</b>
+                {H.lowBalance && <b style={{ color: "#f66" }}> — LOW (min {H.minBalance}), top up now</b>}</div>
+              <div>Issued today: <b>{H.issuedToday} / {H.dailyCap}</b>{H.capReached && <b style={{ color: "#f66" }}> — cap reached</b>}</div>
+              <div>Status: <b style={{ color: H.paused ? "#f66" : "#8f8" }}>{H.paused ? "PAUSED" : "ACTIVE"}</b>
+                {!H.authorized && <b style={{ color: "#f66" }}> — relayer lacks ISSUER_ROLE</b>}</div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {roles.admin && (
+        <>
+          <label style={S.label}>Register a college (gets the next College ID)</label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input style={S.input} value={newCollege} onChange={(e) => setNewCollege(e.target.value)} placeholder="e.g. RV College of Engineering" />
+            <button style={S.btn} disabled={busy || !newCollege.trim()} onClick={() => run("Register college", (c) => c.registerCollege(newCollege.trim()))}>Register</button>
+          </div>
+
+          <label style={S.label}>Daily certificate cap (protects the relayer wallet)</label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input style={S.input} value={cap} onChange={(e) => setCap(e.target.value.replace(/\D/g, ""))} placeholder={H?.dailyCap != null ? `Current: ${H.dailyCap}` : "e.g. 500"} />
+            <button style={S.btn} disabled={busy || cap === ""} onClick={() => run("Set daily cap", (c) => c.setDailyCap(Number(cap)))}>Set cap</button>
+          </div>
+        </>
+      )}
+
+      <label style={S.label}>Revoke a certificate (Certificate ID or token number) — frees the USN for a corrected re-issue</label>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <input style={{ ...S.input, flex: 2 }} value={revokeId} onChange={(e) => setRevokeId(e.target.value)} placeholder="CERT-COL0001-000001" />
+        <input style={{ ...S.input, flex: 2 }} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (shown on verification page)" />
+        <button style={S.btn} disabled={busy || !revokeId.trim()} onClick={revoke}>Revoke</button>
+      </div>
+
+      {roles.admin && H && !H.error && (
+        <div style={{ marginTop: 16 }}>
+          <button style={{ ...S.btn, padding: "8px 18px", fontSize: 13 }} disabled={busy}
+            onClick={() => run(H.paused ? "Unpause" : "Pause", (c) => (H.paused ? c.unpause() : c.pause()))}>
+            {H.paused ? "Resume issuing" : "Pause issuing (emergency stop)"}
+          </button>
+        </div>
+      )}
+      {msg && <div style={{ marginTop: 12, fontSize: 14 }}>{msg}</div>}
+    </div>
+  );
+}
+
+// Claim progress shown to the student (manager: clear pending → processing → done states).
+const STEPS = [
+  { key: "submitting", label: "Submitting request" },
+  { key: "processing", label: "Processing on MST Blockchain" },
+  { key: "confirmed", label: "Confirmed on-chain" },
+  { key: "ready", label: "Certificate ready" }
+];
+function ClaimProgress({ phase, txHash, S }) {
+  if (!phase) return null;
+  const idx = STEPS.findIndex((s) => s.key === phase);
+  return (
+    <div style={{ background: "#0c0c0c", border: "1px solid #333", borderRadius: 10, padding: 16, marginTop: 16 }}>
+      {STEPS.map((s, i) => {
+        const done = i < idx || phase === "ready";
+        const active = i === idx && phase !== "ready";
+        return (
+          <div key={s.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "5px 0", color: done ? "#8f8" : active ? "#fff" : "#666" }}>
+            <span style={{ width: 22, textAlign: "center" }}>{done ? "✔" : active ? "◌" : "○"}</span>
+            <span style={{ fontWeight: active ? 700 : 400 }}>{s.label}{active ? "…" : ""}</span>
+            {s.key === "processing" && txHash && (
+              <a style={{ ...S.mono, color: "#f66", marginLeft: "auto", fontSize: 12 }} target="_blank" rel="noreferrer" href={`${EXPLORER}/tx/${txHash}`}>
+                {txHash.slice(0, 10)}…{txHash.slice(-6)}
+              </a>
+            )}
+          </div>
+        );
+      })}
+      {phase === "processing" && <div style={{ color: "#999", fontSize: 13, marginTop: 6 }}>Please keep this page open. If the network is busy this can take a minute — you won't be charged or issued twice.</div>}
+    </div>
+  );
+}
+
 function App() {
   const [account, setAccount] = useState("");
-  const [owner, setOwner] = useState("");
+  const [roles, setRoles] = useState({ admin: false, issuer: false });
+  const [colleges, setColleges] = useState([]);
+  const [collegeNumber, setCollegeNumber] = useState("");
   const [studentName, setStudentName] = useState("");
-  const [collegeName, setCollegeName] = useState(DEFAULT_COLLEGE);
+  const [usn, setUsn] = useState("");
   const [recipient, setRecipient] = useState("");
-  const [collegePreview, setCollegePreview] = useState(null);
-  const [busy, setBusy] = useState("");
+  const [accessCode, setAccessCode] = useState(() => sessionStorage.getItem("accessCode") || "");
+  const [phase, setPhase] = useState("");        // "", submitting, processing, confirmed, ready
+  const [txHash, setTxHash] = useState("");
   const [error, setError] = useState("");
+  const [claimed, setClaimed] = useState(null);  // existing certificate when USN already claimed
   const [result, setResult] = useState(null);
   const [history, setHistory] = useState([]);
-  const canvasRef = useRef(null);
-  const isOwner = account && owner && account.toLowerCase() === owner.toLowerCase();
+  // One request ID per claim attempt. Kept across retries so a retry is idempotent
+  // (the relayer returns the same certificate instead of minting again); reset when inputs change.
+  const requestIdRef = useRef(null);
+  const verifyId = new URLSearchParams(window.location.search).get("verify");
+  const busy = phase === "submitting" || phase === "processing" || phase === "confirmed";
+
+  useEffect(() => { requestIdRef.current = null; }, [studentName, usn, collegeNumber, recipient]);
+
+  const loadColleges = async () => {
+    try {
+      const count = Number(await readContract.collegeCount());
+      const list = [];
+      for (let i = 1; i <= count; i++) list.push((await readContract.getCollege(i)).toObject());
+      const active = list.filter((c) => c.active);
+      setColleges(active);
+      setCollegeNumber((cur) => (cur && active.some((c) => String(c.number) === cur) ? cur : active[0] ? String(active[0].number) : ""));
+    } catch (e) { console.warn(e); }
+  };
 
   const loadHistory = async () => {
     try {
       const total = Number(await readContract.totalMinted());
-      const rows = [];
-      for (let i = total; i >= Math.max(1, total - 9); i--) rows.push({ tokenId: i, ...(await readContract.getCertificate(i)).toObject() });
-      setHistory(rows);
+      const ids = [];
+      for (let i = total; i >= Math.max(1, total - 9); i--) ids.push(i);
+      setHistory(await Promise.all(ids.map(loadCertificate)));
     } catch (e) { console.warn(e); }
   };
 
-  useEffect(() => { readContract.owner().then(setOwner); loadHistory(); }, []);
+  const refresh = () => { loadColleges(); loadHistory(); };
+  useEffect(() => { if (!verifyId) refresh(); }, []);
 
   useEffect(() => {
-    const t = setTimeout(async () => {
-      if (!collegeName.trim()) return setCollegePreview(null);
+    (async () => {
+      if (!account) return setRoles({ admin: false, issuer: false });
       try {
-        const col = await readContract.getCollegeByName(collegeName.trim());
-        const count = Number(await readContract.collegeCount());
-        setCollegePreview(Number(col.number) > 0
-          ? { id: col.collegeId, students: Number(col.studentCount), isNew: false }
-          : { id: `COL-${String(count + 1).padStart(4, "0")}`, students: 0, isNew: true });
-      } catch { setCollegePreview(null); }
-    }, 400);
-    return () => clearTimeout(t);
-  }, [collegeName, result]);
+        const [adminRole, issuerRole] = await Promise.all([readContract.DEFAULT_ADMIN_ROLE(), readContract.ISSUER_ROLE()]);
+        const [admin, issuer] = await Promise.all([readContract.hasRole(adminRole, account), readContract.hasRole(issuerRole, account)]);
+        setRoles({ admin, issuer });
+      } catch { setRoles({ admin: false, issuer: false }); }
+    })();
+  }, [account]);
 
   const connect = async () => {
     setError("");
     if (!window.ethereum) return setError("MetaMask not found. Install MetaMask in this browser.");
+    const hexId = "0x" + Number(CHAIN_ID).toString(16);
     try {
-      await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x" + CHAIN_ID.toString(16) }] });
+      await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hexId }] });
     } catch (e) {
-      if (e.code === 4902) {
-        await window.ethereum.request({ method: "wallet_addEthereumChain", params: [{
-          chainId: "0x" + CHAIN_ID.toString(16), chainName: "MST Testnet", rpcUrls: [RPC],
-          nativeCurrency: { name: "tMST", symbol: "tMST", decimals: 18 }, blockExplorerUrls: [EXPLORER] }] });
-      } else return setError(e.message);
+      if (e.code !== 4902) return setError(errText(e));
+      await window.ethereum.request({
+        method: "wallet_addEthereumChain",
+        params: [{ chainId: hexId, chainName: contractInfo.networkName, rpcUrls: [RPC],
+          nativeCurrency: { name: "MSTC", symbol: "MSTC", decimals: 18 }, blockExplorerUrls: [EXPLORER] }]
+      });
     }
     const [a] = await window.ethereum.request({ method: "eth_requestAccounts" });
     setAccount(a);
   };
 
-  const mint = async (viaRelayer = true) => {
-    setError(""); setResult(null);
-    const name = studentName.trim(), college = collegeName.trim();
-    if (!name) return setError("Enter the student name.");
-    if (!college) return setError("Enter the college name.");
-    if (recipient && !isAddress(recipient)) return setError("Recipient wallet address is invalid.");
-    try {
-      const eventId = "workshop-" + keccak256(toUtf8Bytes(college.toLowerCase())).slice(2, 10);
-      const issuedAt = new Date().toISOString();
-      const dataHash = keccak256(toUtf8Bytes(JSON.stringify({ name, college, eventId, issuedAt })));
-      const meta = (extra = {}) => "data:application/json;base64," + btoa(unescape(encodeURIComponent(JSON.stringify({
-        name: `Certificate — ${name}`, description: `Participation certificate for ${name}, ${college}`,
-        attributes: [{ trait_type: "Student", value: name }, { trait_type: "College", value: college }, ...Object.entries(extra).map(([k, v]) => ({ trait_type: k, value: v }))]
-      }))));
+  const showResult = async (row, hash) => {
+    const data = { ...toData(row), txHash: hash };
+    const canvas = await drawCertificate(data);
+    setResult({ ...data, image: canvas.toDataURL("image/png") });
+  };
 
-      let a, txHash;
-      if (viaRelayer) {
-        setBusy("Minting on MST Blockchain (gasless)…");
-        const res = await fetch("/api/mint", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ studentName: name, collegeName: college, eventId, dataHash, tokenURI: meta(), recipient: recipient || account || "" })
-        });
-        const j = await res.json().catch(() => ({ error: `Relayer error ${res.status}` }));
-        if (!res.ok) throw new Error(j.error || `Relayer error ${res.status}`);
-        a = j; txHash = j.txHash;
-      } else {
-        const signer = await new BrowserProvider(window.ethereum).getSigner();
-        const c = new Contract(contractInfo.address, contractInfo.abi, signer);
-        setBusy("Confirm the transaction in MetaMask…");
-        const tx = isOwner
-          ? await c.issueCertificate(recipient || account, name, college, eventId, dataHash, meta())
-          : await c.mintCertificate(name, college, eventId, dataHash, meta());
-        setBusy("Minting on MST Blockchain…");
-        const receipt = await tx.wait();
-        a = receipt.logs.map((l) => { try { return c.interface.parseLog(l); } catch { return null; } }).find((l) => l?.name === "CertificateMinted").args;
-        txHash = tx.hash;
+  const finish = async (tokenId, hash) => {
+    setPhase("confirmed");
+    await showResult(await loadCertificate(tokenId), hash);
+    setPhase("ready");
+    requestIdRef.current = null;
+    setStudentName(""); setUsn(""); setRecipient("");
+    refresh();
+  };
+
+  const pollStatus = async (requestId, hash) => {
+    const deadline = Date.now() + 3 * 60_000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 3000));
+      try {
+        const r = await fetch(`/api/status?requestId=${requestId}${hash ? `&txHash=${hash}` : ""}`);
+        const j = await r.json();
+        if (j.status === "confirmed") return j;
+        if (j.status === "failed") throw new Error("The transaction failed on-chain. Please press Claim again — it is safe to retry.");
+      } catch (e) {
+        if (/failed on-chain/.test(e.message)) throw e;
       }
-      const data = {
-        tokenId: Number(a.tokenId), certificateId: a.certificateId, studentId: a.studentId,
-        studentName: a.studentName, collegeId: a.collegeId, collegeName: a.collegeName,
-        issueDate: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" }),
-        txHash
-      };
-      data.verifyText = `${EXPLORER}/token/${contractInfo.address}?a=${data.tokenId}`;
-      const canvas = drawCertificate(data);
-      canvasRef.current = canvas;
-      setResult({ ...data, image: canvas.toDataURL("image/png") });
-      setStudentName(""); setRecipient("");
-      loadHistory();
+    }
+    throw new Error("Still processing after 3 minutes. Press Claim again to check — it will not issue twice.");
+  };
+
+  const claim = async () => {
+    setError(""); setResult(null); setClaimed(null); setTxHash("");
+    const name = studentName.replace(/\s+/g, " ").trim();
+    const usnNorm = usn.toUpperCase().replace(/[\s\-_/.]/g, "");
+    if (!name) return setError("Enter the student name.");
+    if (name.length > 100) return setError("Name is too long (max 100 characters).");
+    if (!/^[A-Z0-9]{5,20}$/.test(usnNorm)) return setError("Enter a valid USN / Roll No. (5–20 letters and digits).");
+    if (!collegeNumber) return setError("Select a college.");
+    if (recipient && !isAddress(recipient)) return setError("Wallet address is invalid.");
+    if (!accessCode.trim()) return setError("Enter the access code given at the event.");
+
+    if (!requestIdRef.current) requestIdRef.current = crypto.randomUUID();
+    const requestId = requestIdRef.current;
+    try {
+      setPhase("submitting");
+      const res = await fetch("/api/mint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentName: name, usn: usnNorm, collegeNumber: Number(collegeNumber), recipient: recipient || account || "", accessCode: accessCode.trim(), requestId })
+      });
+      const j = await res.json().catch(() => ({ error: `Relayer error ${res.status}` }));
+      if (res.status === 409 && j.status === "already_claimed") {
+        setPhase("");
+        setClaimed(j.certificate);
+        return;
+      }
+      if (!res.ok && res.status !== 202) throw new Error(j.error || `Relayer error ${res.status}`);
+      sessionStorage.setItem("accessCode", accessCode.trim());
+
+      if (j.status === "pending") {
+        setTxHash(j.txHash || "");
+        setPhase("processing");
+        const done = await pollStatus(requestId, j.txHash);
+        return finish(done.tokenId, j.txHash);
+      }
+      setTxHash(j.txHash || "");
+      setPhase("processing");
+      await finish(j.tokenId, j.txHash);
     } catch (e) {
-      setError(e.shortMessage || e.reason || e.message);
-    } finally { setBusy(""); }
+      setPhase("");
+      setError(errText(e));
+    }
   };
 
   const download = () => {
@@ -229,18 +494,11 @@ function App() {
     a.href = result.image; a.download = `${result.certificateId}.png`; a.click();
   };
 
-  const regenerate = async (row) => {
-    const data = { ...row, tokenId: Number(row.tokenId), issueDate: new Date(Number(row.issueDate) * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" }) };
-    data.verifyText = `${EXPLORER}/token/${contractInfo.address}?a=${data.tokenId}`;
-    setResult({ ...data, image: drawCertificate(data).toDataURL("image/png") });
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
   const S = {
     card: { background: "#141416", border: "1px solid #333", borderRadius: 16, padding: 28, marginBottom: 24 },
     input: { width: "100%", boxSizing: "border-box", background: "#0c0c0c", color: "#fff", border: "1px solid #444", borderRadius: 8, padding: "12px 14px", fontSize: 15, marginBottom: 6 },
     label: { display: "block", fontSize: 13, color: "#bbb", margin: "14px 0 6px", fontWeight: 600 },
-    btn: { background: "#c00", color: "#fff", border: 0, borderRadius: 999, padding: "12px 26px", fontWeight: 700, fontSize: 15, cursor: "pointer" },
+    btn: { background: "#c00", color: "#fff", border: 0, borderRadius: 999, padding: "12px 26px", fontWeight: 700, fontSize: 15, cursor: "pointer", whiteSpace: "nowrap" },
     mono: { fontFamily: "monospace", fontSize: 13, wordBreak: "break-all" }
   };
 
@@ -248,62 +506,107 @@ function App() {
     <div style={{ maxWidth: 960, margin: "0 auto", padding: "40px 16px" }}>
       <h1 style={{ textAlign: "center", marginBottom: 4 }}>On-Chain Certificate Minting</h1>
       <p style={{ textAlign: "center", color: "#999", marginTop: 0 }}>
-        Contract <a style={{ color: "#f66" }} href={`${EXPLORER}/address/${contractInfo.address}`} target="_blank">{contractInfo.address}</a> · MST Blockchain (4646)
+        Contract{" "}
+        <a style={{ color: "#f66" }} href={`${EXPLORER}/address/${contractInfo.address}`} target="_blank" rel="noreferrer">{contractInfo.address}</a>
+        {" "}· {contractInfo.networkName} ({CHAIN_ID})
       </p>
 
-      <div style={S.card}>
-        <div style={{ fontSize: 13, marginBottom: 6 }}>
-          {account
-            ? <span style={{ color: "#8f8" }}>● Connected <span style={S.mono}>{account}</span> {isOwner && <b style={{ color: "#fc0" }}>(Issuer / Owner)</b>}</span>
-            : <span style={{ color: "#aaa" }}>No wallet needed — minting is gasless via relayer. <a href="#" style={{ color: "#f66" }} onClick={(e) => { e.preventDefault(); connect(); }}>Connect MetaMask</a> to receive the NFT in your wallet.</span>}
-        </div>
+      {verifyId ? <VerifyView certId={verifyId} S={S} /> : (
+        <>
+          <div style={S.card}>
+            <div style={{ fontSize: 13, marginBottom: 6 }}>
+              {account
+                ? <span style={{ color: "#8f8" }}>● Connected <span style={S.mono}>{account}</span>{" "}
+                    {roles.admin && <b style={{ color: "#fc0" }}>(Admin)</b>} {roles.issuer && <b style={{ color: "#fc0" }}>(Issuer)</b>}</span>
+                : <span style={{ color: "#aaa" }}>No wallet or gas needed.{" "}
+                    <a href="#" style={{ color: "#f66" }} onClick={(e) => { e.preventDefault(); connect(); }}>Connect MetaMask</a> to receive the NFT in your own wallet.</span>}
+            </div>
 
-        <label style={S.label}>Student Full Name</label>
-        <input style={S.input} value={studentName} onChange={(e) => setStudentName(e.target.value)} placeholder="e.g. Ananya Rao" />
+            <label style={S.label}>Student Full Name</label>
+            <input style={S.input} value={studentName} maxLength={100} disabled={busy} onChange={(e) => setStudentName(e.target.value)} placeholder="e.g. Ananya Rao" />
 
-        <label style={S.label}>College Name</label>
-        <input style={S.input} value={collegeName} onChange={(e) => setCollegeName(e.target.value)} />
-        {collegePreview && (
-          <div style={{ fontSize: 13, color: "#aaa" }}>
-            College ID: <b style={{ color: "#fff" }}>{collegePreview.id}</b>{" "}
-            {collegePreview.isNew ? "(new — will be registered on-chain)" : `(registered · ${collegePreview.students} students certified)`}
+            <label style={S.label}>USN / Roll No.</label>
+            <input style={{ ...S.input, textTransform: "uppercase" }} value={usn} maxLength={24} disabled={busy} onChange={(e) => setUsn(e.target.value)} placeholder="e.g. 1DS21CS001" />
+            <div style={{ fontSize: 12, color: "#888" }}>One certificate per USN. Your USN is never stored on the blockchain — only a secure fingerprint.</div>
+
+            <label style={S.label}>College</label>
+            <select style={S.input} value={collegeNumber} disabled={busy} onChange={(e) => setCollegeNumber(e.target.value)}>
+              {colleges.length === 0 && <option value="">Loading colleges…</option>}
+              {colleges.map((c) => (
+                <option key={String(c.number)} value={String(c.number)}>{c.name} — {c.collegeId}</option>
+              ))}
+            </select>
+
+            <label style={S.label}>Your Wallet (optional — the NFT is sent here)</label>
+            <input style={S.input} value={recipient} disabled={busy} onChange={(e) => setRecipient(e.target.value)} placeholder={account || "0x… (leave empty to keep with the issuer)"} />
+
+            <label style={S.label}>Event Access Code</label>
+            <input style={S.input} value={accessCode} disabled={busy} onChange={(e) => setAccessCode(e.target.value)} placeholder="Given by the organiser at the event" />
+
+            <ClaimProgress phase={phase} txHash={txHash} S={S} />
+
+            {error && <div style={{ color: "#f66", margin: "12px 0" }}>{error}</div>}
+            {claimed && (
+              <div style={{ background: "#2a1a00", border: "1px solid #a70", borderRadius: 10, padding: 14, marginTop: 14 }}>
+                <b style={{ color: "#fc0" }}>A certificate has already been issued for this USN.</b>
+                <div style={{ fontSize: 14, marginTop: 6 }}>
+                  {claimed.studentName} · <span style={S.mono}>{claimed.certificateId}</span> · {claimed.collegeName}
+                </div>
+                <button style={{ ...S.btn, marginTop: 10, padding: "8px 18px", fontSize: 13 }}
+                  onClick={async () => { const row = await loadCertificate(claimed.tokenId); await showResult(row); setClaimed(null); }}>
+                  View / download it
+                </button>
+                <div style={{ fontSize: 12, color: "#aaa", marginTop: 8 }}>If the name is wrong, ask the organiser to revoke it so a corrected one can be issued.</div>
+              </div>
+            )}
+
+            <div style={{ marginTop: 18 }}>
+              <button style={{ ...S.btn, opacity: busy ? 0.5 : 1 }} disabled={busy} onClick={claim}>
+                {busy ? "Please wait…" : error ? "Retry claim (safe — no duplicates)" : "Claim Certificate (Gasless)"}
+              </button>
+            </div>
           </div>
-        )}
 
-        <label style={S.label}>Student Wallet (optional — NFT is sent here)</label>
-        <input style={S.input} value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder={account || "0x… (leave empty to keep with issuer)"} />
+          {result && (
+            <div style={S.card}>
+              <h3 style={{ marginTop: 0, color: result.revoked ? "#f66" : "#8f8" }}>
+                {result.revoked ? `✕ Revoked${result.revokeReason ? ` — ${result.revokeReason}` : ""}` : "✔ Certificate on-chain"}
+              </h3>
+              <img src={result.image} alt={result.certificateId} style={{ width: "100%", borderRadius: 8 }} />
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 16, fontSize: 14 }}>
+                <div>Certificate ID: <b style={S.mono}>{result.certificateId}</b></div>
+                <div>Student ID: <b style={S.mono}>{result.studentId}</b></div>
+                <div>College ID: <b style={S.mono}>{result.collegeId}</b></div>
+                <div>NFT Token: <b>#{result.tokenId}</b></div>
+                {result.txHash && (
+                  <div style={{ gridColumn: "1 / -1" }}>Tx:{" "}
+                    <a style={{ ...S.mono, color: "#f66" }} target="_blank" rel="noreferrer" href={`${EXPLORER}/tx/${result.txHash}`}>{result.txHash}</a>
+                  </div>
+                )}
+                <div style={{ gridColumn: "1 / -1" }}>Verify:{" "}
+                  <a style={{ ...S.mono, color: "#f66" }} target="_blank" rel="noreferrer" href={result.verifyText}>{result.verifyText}</a>
+                </div>
+              </div>
+              <button style={{ ...S.btn, marginTop: 16 }} onClick={download}>Download PNG</button>
+            </div>
+          )}
 
-        {error && <div style={{ color: "#f66", margin: "12px 0" }}>{error}</div>}
-        <div style={{ marginTop: 18, display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <button style={{ ...S.btn, opacity: busy ? 0.5 : 1 }} disabled={!!busy} onClick={() => mint(true)}>{busy || "Mint Certificate (Gasless)"}</button>
-          {account && !busy && <button style={{ ...S.btn, background: "transparent", border: "1px solid #666" }} onClick={() => mint(false)}>Mint with my wallet (pay gas)</button>}
-        </div>
-      </div>
+          {(roles.admin || roles.issuer) && <AdminPanel roles={roles} S={S} onChange={refresh} />}
 
-      {result && (
-        <div style={S.card}>
-          <h3 style={{ marginTop: 0, color: "#8f8" }}>✔ Certificate on-chain</h3>
-          <img src={result.image} style={{ width: "100%", borderRadius: 8 }} />
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 16, fontSize: 14 }}>
-            <div>Certificate ID: <b style={S.mono}>{result.certificateId}</b></div>
-            <div>Student ID: <b style={S.mono}>{result.studentId}</b></div>
-            <div>College ID: <b style={S.mono}>{result.collegeId}</b></div>
-            <div>NFT Token: <b>#{result.tokenId}</b></div>
-            {result.txHash && <div style={{ gridColumn: "1 / -1" }}>Tx: <a style={{ ...S.mono, color: "#f66" }} target="_blank" href={`${EXPLORER}/tx/${result.txHash}`}>{result.txHash}</a></div>}
+          <div style={S.card}>
+            <h3 style={{ marginTop: 0 }}>Recent certificates (read from chain)</h3>
+            {history.length === 0 && <div style={{ color: "#888" }}>None yet.</div>}
+            {history.map((h) => (
+              <div key={h.tokenId}
+                onClick={async () => { await showResult(h); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                style={{ cursor: "pointer", padding: "10px 0", borderBottom: "1px solid #2a2a2a", fontSize: 14, opacity: h.revoked ? 0.55 : 1 }}>
+                <b>#{h.tokenId}</b> · {h.studentName} · <span style={S.mono}>{h.certificateId}</span> · {h.collegeName} (<span style={S.mono}>{h.collegeId}</span>)
+                {h.revoked && <b style={{ color: "#f66" }}> · REVOKED</b>}
+              </div>
+            ))}
           </div>
-          <button style={{ ...S.btn, marginTop: 16 }} onClick={download}>Download PNG</button>
-        </div>
+        </>
       )}
-
-      <div style={S.card}>
-        <h3 style={{ marginTop: 0 }}>Recent certificates (read from chain)</h3>
-        {history.length === 0 && <div style={{ color: "#888" }}>None yet.</div>}
-        {history.map((h) => (
-          <div key={h.tokenId} onClick={() => regenerate(h)} style={{ cursor: "pointer", padding: "10px 0", borderBottom: "1px solid #2a2a2a", fontSize: 14 }}>
-            <b>#{h.tokenId}</b> · {h.studentName} · <span style={S.mono}>{h.certificateId}</span> · {h.collegeName} (<span style={S.mono}>{h.collegeId}</span>)
-          </div>
-        ))}
-      </div>
     </div>
   );
 }

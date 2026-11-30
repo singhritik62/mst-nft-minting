@@ -1,0 +1,140 @@
+# MST NFT Certificate Minting
+
+On-chain, soulbound participation certificates on **MST Mainnet** (chain ID `4646`, gas token **MSTC**).
+Students claim a certificate gaslessly with their name, college and USN; a relayer mints it and the
+certificate image is generated from the official template with the student's name.
+
+**Live:** https://mst-nft-minting.vercel.app
+
+## Deployed contract (v3)
+
+| | |
+|---|---|
+| Contract | [`0x4a840Aa52276b8d33baB7D17F9235E70b6127865`](https://mstscan.com/address/0x4a840Aa52276b8d33baB7D17F9235E70b6127865) |
+| Network | MST Mainnet · chain ID 4646 · RPC `https://mariorpc.mstblockchain.com` · explorer https://mstscan.com |
+| Standard | ERC-721 (soulbound) · `Workshop Certificate` / `WCCERT` |
+| Admin | `0x9B18dAF9b545Bf77eE2Fc699251c40D69C3a3e3e` (registers colleges, pauses, sets cap, manages roles) |
+| Issuer (relayer) | `0xd39E77422301B8D5f4e7a55aB316295E588881c5` (can only issue / revoke) |
+| Compiler | Solidity 0.8.30 · EVM `osaka` · OpenZeppelin Contracts 5.6.1 |
+| ABI | [`abi/WorkshopCertificateNFT.v3.json`](abi/WorkshopCertificateNFT.v3.json) |
+
+Registered colleges: `COL-0001` — Dayananda Sagar College of Engineering.
+
+> The earlier v2 contract `0xfd18C1d78D44239c2337158Bd4BeaECad76C660c` is retired (anyone could mint on it).
+> Its source is kept in `local-dapp/legacy/` for reference only.
+
+## How it works
+
+```
+Student (browser)                      Relayer (Vercel /api)                   Contract (MST Mainnet)
+name + USN + college + access code ─►  validate, rate-limit, check balance ─►  issueCertificate()
+                                        studentKey = HMAC(USN_SALT, college:USN)  · one per studentKey
+                                        dataHash   = hash(requestId)              · one per request
+◄── progress: submitting → processing → confirmed → certificate ready           · daily cap, pausable
+```
+
+IDs are generated on-chain:
+
+| ID | Format | Scope |
+|---|---|---|
+| College ID | `COL-0001` | per college |
+| Student ID | `STU-COL0001-000001` | per college sequence |
+| Certificate ID | `CERT-COL0001-000001` | global token sequence |
+
+The certificate image is drawn in the browser on `web/public/certificate-templates/dsce.png`:
+only the student's name changes, plus a small verification QR and certificate ID in the bottom-left
+corner. The QR opens `/?verify=CERT-…`, which reads the chain and shows **Authentic** or **REVOKED**.
+
+## Security model
+
+| Risk | Protection |
+|---|---|
+| Forged certificates | Only `ISSUER_ROLE` can mint; there is no public mint |
+| Leaked relayer key | Relayer is a separate wallet with issue/revoke rights only; admin can remove its role. Daily cap limits damage |
+| Double claim / retries | Request ID → `dataHash`, unique on-chain; a retry returns the existing certificate |
+| One student, many claims | `studentKey = HMAC(USN_SALT, college:USN)`, unique on-chain. The USN itself is never stored on-chain |
+| Bots draining the relayer | Event access code, per-IP limit (10/min), per-USN cooldown (5 / 10 min), on-chain daily cap (default 500) |
+| Relayer running out of gas | Refuses to send below `MIN_RELAYER_BALANCE`; `/api/health` returns 503 and the admin panel shows a red alert |
+| Nonce collisions | Transactions are sent one at a time per instance; nonce errors are retried with a fresh nonce |
+| Slow network | `/api/mint` returns `202 pending`; the UI polls `/api/status` and shows progress |
+| Wrongly issued certificate | `revokeCertificate(tokenId, reason)` — stays on-chain marked revoked, frees the USN for a corrected re-issue |
+| Certificate trading | Soulbound: transfers and approvals revert |
+| Emergency | Admin `pause()` stops all issuing |
+
+Not professionally audited. Reviewed in-house, 31 contract tests and a 36-check relayer end-to-end
+suite pass, and Slither reports only intentional timestamp use (daily cap).
+
+## Repository layout
+
+```
+abi/                         contract ABIs (v3 is current)
+local-dapp/
+  contracts/                 WorkshopCertificateNFTV3.sol
+  legacy/                    retired v2 source (not compiled)
+  scripts/deploy-v3.js       deploy + register colleges + write web/src/contract.json
+  test/v3.test.js            contract test suite
+  hardhat.config.js          solc 0.8.30, evm osaka, network "mst"
+  web/                       Vite + React site (deployed to Vercel)
+    api/mint.js              POST  claim (relayer)
+    api/status.js            GET   poll a pending claim
+    api/health.js            GET   relayer balance / pause / cap
+    api/_lib.js              shared relayer helpers
+    src/main.jsx             claim UI, verify page, admin panel, certificate renderer
+    src/contract.json        deployed address + ABI + network (written by deploy script)
+    public/certificate-templates/dsce.png
+index.js, Verify.js, utils/, child/   original frontend integration (uses the retired v2 interface)
+```
+
+## Configuration
+
+### `.env` (repo root, never committed)
+
+```
+RPC_URL=https://mariorpc.mstblockchain.com
+CHAIN_ID=4646
+PRIVATE_KEY=            # admin / deployer — keep OFF Vercel
+RELAYER_PRIVATE_KEY=    # issuer wallet, must differ from PRIVATE_KEY
+RELAYER_ACCESS_CODE=    # code students enter at the event (8+ characters)
+USN_SALT=               # random secret, 16+ chars — NEVER change after launch
+```
+
+### Vercel (project `mst-nft-minting`, Root Directory `local-dapp/web`)
+
+| Variable | Required | Notes |
+|---|---|---|
+| `RELAYER_PRIVATE_KEY` | yes | issuer wallet key |
+| `RELAYER_ACCESS_CODE` | yes | change per event |
+| `USN_SALT` | yes | same value as `.env`; changing it breaks one-per-USN |
+| `MIN_RELAYER_BALANCE` | no | default `0.05` MSTC |
+| `RECEIPT_WAIT_MS` | no | default `8000` |
+| `EVENT_ID` | no | default `campusverse-2026` |
+
+The admin key (`PRIVATE_KEY`) must **not** be set on Vercel.
+
+## Commands
+
+```bash
+cd local-dapp
+npm install --legacy-peer-deps
+npx hardhat test                                    # contract tests
+npx hardhat run scripts/deploy-v3.js --network mst  # deploy to MST Mainnet (spends MSTC)
+
+cd web
+npm install
+# local site + relayer (reads env from the shell)
+RELAYER_PRIVATE_KEY=... RELAYER_ACCESS_CODE=... USN_SALT=... npm run dev   # http://localhost:5173
+npm run build
+vercel deploy --prod
+```
+
+For a free full test, run `npx hardhat node`, deploy with `--network localhost`, and point the dev
+server at it (the deploy script rewrites `web/src/contract.json`; redeploy to `mst` afterwards).
+
+## Operating an event
+
+1. **Admin panel** (connect the admin wallet in MetaMask): register the college if new, check relayer health.
+2. Top up the relayer wallet (`0xd39E…81c5`) — ~0.5 MSTC covers hundreds of claims.
+3. Set a fresh `RELAYER_ACCESS_CODE` on Vercel and redeploy; share the code at the event.
+4. Students open the site, enter name + USN + access code, and download their certificate.
+5. Wrong name? Revoke it in the admin panel with a reason; the student can claim again.
+6. Problem? **Pause issuing** in the admin panel.
