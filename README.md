@@ -100,7 +100,11 @@ RELAYER_ACCESS_CODE=    # code students enter at the event (8+ characters)
 USN_SALT=               # random secret, 16+ chars — NEVER change after launch
 ```
 
-### Vercel (project `mst-nft-minting`, Root Directory `local-dapp/web`)
+### Vercel (project `mst-nft-minting`)
+
+Deploy with the CLI from `local-dapp/web` (`vercel deploy --prod`). Build settings are pinned in
+`local-dapp/web/vercel.json`, and automatic Git deployments are disabled (`git.deploymentEnabled: false`)
+so a push can never replace production with a build of the wrong folder.
 
 | Variable | Required | Notes |
 |---|---|---|
@@ -139,5 +143,7 @@ server at it (the deploy script rewrites `web/src/contract.json`; redeploy to `m
 3. Set a fresh `RELAYER_ACCESS_CODE` on Vercel and redeploy; share the code at the event.
 4. Students open the site, enter name + USN + **wallet address** (or click Connect MetaMask) + access code.
    The NFT is minted to their wallet and they download the certificate image. No admin action needed.
+   Recommended wallet: **BridgeKey** (MST's native wallet) — copy the address from the app, or open the
+   site in BridgeKey's built-in browser / extension and tap *Connect Wallet* (EIP-6963 discovery prefers BridgeKey).
 5. Wrong name? Revoke it in the admin panel with a reason; the student can claim again.
 6. Problem? **Pause issuing** in the admin panel.

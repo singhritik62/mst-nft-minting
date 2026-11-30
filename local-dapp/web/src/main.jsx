@@ -113,6 +113,41 @@ async function drawCertificate(c) {
 }
 
 
+// ---------- wallet discovery ----------
+// EIP-6963: wallets announce themselves; prefer BridgeKey (MST's native wallet) when several exist.
+const announcedWallets = [];
+if (typeof window !== "undefined") {
+  window.addEventListener("eip6963:announceProvider", (e) => {
+    const d = e.detail;
+    if (d?.provider && !announcedWallets.some((w) => w.info?.uuid === d.info?.uuid)) announcedWallets.push(d);
+  });
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+}
+function getWalletProvider() {
+  const bridgekey = announcedWallets.find((w) => /bridge\s*key/i.test(`${w.info?.name} ${w.info?.rdns}`));
+  if (bridgekey) return bridgekey.provider;
+  if (window.bridgekey?.request) return window.bridgekey;
+  if (window.ethereum?.request) return window.ethereum;
+  return announcedWallets[0]?.provider || null;
+}
+// Admin actions need a signer on MST Mainnet: switch (or add) the network first.
+async function getAdminSigner() {
+  const provider = getWalletProvider();
+  if (!provider) throw new Error("No wallet found. Use the BridgeKey extension or MetaMask for admin actions.");
+  const hexId = "0x" + Number(CHAIN_ID).toString(16);
+  try {
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hexId }] });
+  } catch (e) {
+    if (e.code !== 4902) throw e;
+    await provider.request({
+      method: "wallet_addEthereumChain",
+      params: [{ chainId: hexId, chainName: contractInfo.networkName, rpcUrls: [RPC],
+        nativeCurrency: { name: "MSTC", symbol: "MSTC", decimals: 18 }, blockExplorerUrls: [EXPLORER] }]
+    });
+  }
+  return new BrowserProvider(provider).getSigner();
+}
+
 // ---------- app ----------
 const fmtDate = (secs) =>
   new Date(Number(secs) * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
@@ -237,7 +272,7 @@ function AdminPanel({ roles, S, onChange }) {
   const run = async (label, fn) => {
     setMsg(""); setBusy(true);
     try {
-      const signer = await new BrowserProvider(window.ethereum).getSigner();
+      const signer = await getAdminSigner();
       const c = new Contract(contractInfo.address, contractInfo.abi, signer);
       const tx = await fn(c);
       setMsg(`${label}: waiting for confirmation…`);
@@ -404,23 +439,21 @@ function App() {
     })();
   }, [account]);
 
+  // Only reads the address — claiming is gasless, so no network switch is needed here.
   const connect = async () => {
     setError("");
-    if (!window.ethereum) return setError("MetaMask not found. Install MetaMask in this browser.");
-    const hexId = "0x" + Number(CHAIN_ID).toString(16);
-    try {
-      await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hexId }] });
-    } catch (e) {
-      if (e.code !== 4902) return setError(errText(e));
-      await window.ethereum.request({
-        method: "wallet_addEthereumChain",
-        params: [{ chainId: hexId, chainName: contractInfo.networkName, rpcUrls: [RPC],
-          nativeCurrency: { name: "MSTC", symbol: "MSTC", decimals: 18 }, blockExplorerUrls: [EXPLORER] }]
-      });
+    const provider = getWalletProvider();
+    if (!provider) {
+      return setError("No wallet found in this browser. Open this site in the BridgeKey app's browser, add the BridgeKey extension, or paste your wallet address.");
     }
-    const [a] = await window.ethereum.request({ method: "eth_requestAccounts" });
-    setAccount(a);
-    setRecipient((cur) => cur || a); // fill the wallet field with the connected account
+    try {
+      const [a] = await provider.request({ method: "eth_requestAccounts" });
+      if (!a) return setError("The wallet did not share an address. Paste your address instead.");
+      setAccount(a);
+      setRecipient((cur) => cur || a); // fill the wallet field with the connected account
+    } catch (e) {
+      setError(e?.code === 4001 ? "Connection request was rejected in the wallet." : errText(e));
+    }
   };
 
   const showResult = async (row, hash) => {
@@ -462,7 +495,7 @@ function App() {
     if (name.length > 100) return setError("Name is too long (max 100 characters).");
     if (!/^[A-Z0-9]{5,20}$/.test(usnNorm)) return setError("Enter a valid USN / Roll No. (5–20 letters and digits).");
     if (!collegeNumber) return setError("Select a college.");
-    if (!recipient.trim()) return setError("Enter your wallet address (or click Connect MetaMask) — your certificate NFT is sent there.");
+    if (!recipient.trim()) return setError("Enter your wallet address (or click Connect Wallet) — your certificate NFT is sent there.");
     if (!isAddress(recipient.trim())) return setError("That wallet address is not valid. It should start with 0x and be 42 characters long.");
     if (!accessCode.trim()) return setError("Enter the access code given at the event.");
 
@@ -551,11 +584,11 @@ function App() {
               <input style={{ ...S.input, ...S.mono, fontSize: 15 }} value={recipient} disabled={busy} onChange={(e) => setRecipient(e.target.value)} placeholder="0x…" />
               {!account && (
                 <button style={{ ...S.btn, background: "transparent", border: "1px solid #666", padding: "0 18px", fontSize: 14 }} disabled={busy} onClick={connect}>
-                  Connect MetaMask
+                  Connect Wallet
                 </button>
               )}
             </div>
-            <div style={{ fontSize: 12, color: "#888" }}>No gas needed — paste any wallet you own, or connect MetaMask to fill it in.</div>
+            <div style={{ fontSize: 12, color: "#888" }}>No gas needed. Copy your address from the BridgeKey app (Receive → copy) and paste it, or open this site in BridgeKey's browser and tap Connect Wallet. Any MST-compatible wallet works.</div>
 
             <label style={S.label}>Event Access Code</label>
             <input style={S.input} value={accessCode} disabled={busy} onChange={(e) => setAccessCode(e.target.value)} placeholder="Given by the organiser at the event" />
