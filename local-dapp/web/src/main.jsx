@@ -20,7 +20,7 @@ function fitFont(ctx, text, weight, maxPx, family, maxWidth) {
 
 // Template: public/certificate-templates/dsce.jpeg (2000x1414 design). Positions are
 // ratios of the image size, so any resolution of the same design works.
-const TEMPLATE_SRC = "/certificate-templates/dsce.jpeg";
+const TEMPLATE_SRC = "/certificate-templates/dsce.png";
 let templateImg = null;
 const templateReady = new Promise((resolve) => {
   const img = new Image();
@@ -30,38 +30,17 @@ const templateReady = new Promise((resolve) => {
 });
 
 function drawOnTemplate(c, img) {
+  // Design is used 100% as-is; only the student name is drawn, centred above the gold line.
   const W = img.naturalWidth, H = img.naturalHeight, s = W / 2000;
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext("2d");
   ctx.drawImage(img, 0, 0, W, H);
   ctx.textAlign = "center";
-
-  // Student name on the gold line
+  ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#8a0a1a";
-  fitFont(ctx, c.studentName, "italic 700", 92 * s, "Georgia", 1100 * s);
-  ctx.fillText(c.studentName, W / 2, 680 * s);
-
-  // Dynamic college name replaces the "DSCE, Bangalore" pill text
-  ctx.fillStyle = "#8a0a1a";
-  ctx.fillRect(770 * s, 909 * s, 460 * s, 60 * s);
-  ctx.fillStyle = "#fff";
-  fitFont(ctx, c.collegeShort || c.collegeName, "700", 36 * s, "Arial", 430 * s);
-  ctx.fillText(c.collegeShort || c.collegeName, W / 2, 951 * s);
-
-  // IDs line
-  ctx.fillStyle = "#333";
-  ctx.font = `600 ${20 * s}px Arial`;
-  ctx.fillText(`Certificate ID: ${c.certificateId}   |   Student ID: ${c.studentId}   |   College ID: ${c.collegeId}   |   NFT #${c.tokenId}`, W / 2, 1012 * s);
-
-  // QR between signature and medal
-  const qr = qrcode(0, "M"); qr.addData(c.verifyText); qr.make();
-  const n = qr.getModuleCount(), size = 170 * s, x0 = 1300 * s, y0 = 880 * s, m = size / n;
-  ctx.fillStyle = "#fff"; ctx.fillRect(x0 - 8 * s, y0 - 8 * s, size + 16 * s, size + 16 * s);
-  ctx.fillStyle = "#000";
-  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) ctx.fillRect(x0 + k * m, y0 + r * m, Math.ceil(m), Math.ceil(m));
-  ctx.fillStyle = "#333"; ctx.font = `${15 * s}px Arial`;
-  ctx.fillText("Scan to verify", x0 + size / 2, y0 + size + 26 * s);
+  fitFont(ctx, c.studentName, "700", 84 * s, "Georgia, 'Times New Roman', serif", 1080 * s);
+  ctx.fillText(c.studentName, W / 2, 672 * s);
   return canvas;
 }
 
