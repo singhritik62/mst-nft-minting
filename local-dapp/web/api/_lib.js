@@ -155,7 +155,34 @@ function parseBody(req) {
 
 const resetForTests = () => { clients = undefined; hits.clear(); queue = Promise.resolve(); };
 
+// ---------------------------------------------------------------- CORS
+// The live page on mstblockchain.com calls this relayer cross-origin.
+const ALLOWED_ORIGINS = new Set([
+  "https://mstblockchain.com",
+  "https://www.mstblockchain.com",
+  "https://mst-nft-minting.vercel.app",
+  "http://localhost:3000",
+  "http://localhost:5173"
+]);
+// Sets CORS headers; returns true if the request was a preflight that has been answered.
+function cors(req, res) {
+  const origin = req.headers?.origin;
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Max-Age", "86400");
+  }
+  if (req.method === "OPTIONS") {
+    res.status(204);
+    if (typeof res.end === "function") res.end(); else res.json({});
+    return true;
+  }
+  return false;
+}
+
 module.exports = {
-  cfg, configError, getClients, cleanName, normalizeUsn, USN_RE, REQUEST_ID_RE, studentKeyFor, dataHashFor,
+  cors, cfg, configError, getClients, cleanName, normalizeUsn, USN_RE, REQUEST_ID_RE, studentKeyFor, dataHashFor,
   rateLimited, clientIp, sendWithRetry, errorName, certificateResponse, health, parseBody, resetForTests
 };

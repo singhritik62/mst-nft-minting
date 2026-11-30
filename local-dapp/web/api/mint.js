@@ -73,6 +73,7 @@ async function processMint(b) {
 
 async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
+  if (L.cors(req, res)) return;
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   const cfgErr = L.configError();
   if (cfgErr) {

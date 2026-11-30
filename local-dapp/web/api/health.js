@@ -5,6 +5,7 @@ const L = require("./_lib");
 
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
+  if (L.cors(req, res)) return;
   if (L.configError()) return res.status(503).json({ ok: false, error: "Relayer not configured" });
   if (L.rateLimited(`health:${L.clientIp(req)}`, 30)) return res.status(429).json({ error: "Too many requests" });
   try {
