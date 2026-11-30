@@ -7,7 +7,7 @@ const path = require("path");
 const hre = require("hardhat");
 
 const NETWORKS = {
-  4646: { rpc: "https://mariorpc.mstblockchain.com", explorer: "https://mstscan.com", networkName: "MST Mainnet", currency: "MSTC" },
+  4646: { rpc: "https://mariorpc.mstblockchain.com", explorer: "https://mstscan.com", networkName: "MST Mainnet", currency: "MSTC", publicSite: "https://mst-nft-minting.vercel.app" },
   31337: { rpc: "http://127.0.0.1:8545", explorer: "http://localhost", networkName: "Hardhat Local", currency: "ETH" }
 };
 const COLLEGES = ["Dayananda Sagar College of Engineering"];

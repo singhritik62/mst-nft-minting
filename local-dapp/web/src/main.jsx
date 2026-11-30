@@ -116,7 +116,10 @@ async function drawCertificate(c) {
 // ---------- app ----------
 const fmtDate = (secs) =>
   new Date(Number(secs) * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
-const verifyUrl = (certId) => `${window.location.origin}/?verify=${encodeURIComponent(certId)}`;
+// QR / verify links always use the public site, so certificates drawn on localhost or a preview
+// deployment still verify for anyone. Verification itself reads only from the chain.
+const PUBLIC_SITE = contractInfo.publicSite || "https://mst-nft-minting.vercel.app";
+const verifyUrl = (certId) => `${PUBLIC_SITE}/?verify=${encodeURIComponent(certId)}`;
 const toData = (row) => ({
   tokenId: Number(row.tokenId),
   certificateId: row.certificateId,
@@ -192,7 +195,9 @@ function VerifyView({ certId, S }) {
             <div>College: <b>{row.collegeName}</b></div>
             <div>College ID: <b style={S.mono}>{row.collegeId}</b></div>
             <div>Issued: <b>{fmtDate(row.issueDate)}</b></div>
-            <div>NFT Token: <b>#{row.tokenId}</b></div>
+            <div>NFT Token:{" "}
+              <a style={{ color: "#f66" }} target="_blank" rel="noreferrer" href={`${EXPLORER}/token/${contractInfo.address}?a=${row.tokenId}`}>#{row.tokenId}</a>
+            </div>
             <div style={{ gridColumn: "1 / -1" }}>Holder: <span style={S.mono}>{owner}</span></div>
             <div style={{ gridColumn: "1 / -1" }}>
               Contract:{" "}
@@ -200,6 +205,9 @@ function VerifyView({ certId, S }) {
                 {contractInfo.address}
               </a>
             </div>
+          </div>
+          <div style={{ fontSize: 12, color: "#888", marginTop: 14 }}>
+            All details above are read live from the {contractInfo.networkName} contract — nothing comes from this website's server.
           </div>
         </>
       )}

@@ -6,6 +6,7 @@
   "explorer": "https://mstscan.com",
   "networkName": "MST Mainnet",
   "currency": "MSTC",
+  "publicSite": "https://mst-nft-minting.vercel.app",
   "abi": [
     {
       "inputs": [
