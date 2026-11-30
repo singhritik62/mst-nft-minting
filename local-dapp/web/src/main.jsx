@@ -179,15 +179,13 @@ function App() {
     setAccount(a);
   };
 
-  const mint = async () => {
+  const mint = async (viaRelayer = true) => {
     setError(""); setResult(null);
     const name = studentName.trim(), college = collegeName.trim();
     if (!name) return setError("Enter the student name.");
     if (!college) return setError("Enter the college name.");
     if (recipient && !isAddress(recipient)) return setError("Recipient wallet address is invalid.");
     try {
-      const signer = await new BrowserProvider(window.ethereum).getSigner();
-      const c = new Contract(contractInfo.address, contractInfo.abi, signer);
       const eventId = "workshop-" + keccak256(toUtf8Bytes(college.toLowerCase())).slice(2, 10);
       const issuedAt = new Date().toISOString();
       const dataHash = keccak256(toUtf8Bytes(JSON.stringify({ name, college, eventId, issuedAt })));
@@ -196,19 +194,33 @@ function App() {
         attributes: [{ trait_type: "Student", value: name }, { trait_type: "College", value: college }, ...Object.entries(extra).map(([k, v]) => ({ trait_type: k, value: v }))]
       }))));
 
-      setBusy("Confirm the transaction in MetaMask…");
-      const tx = isOwner
-        ? await c.issueCertificate(recipient || account, name, college, eventId, dataHash, meta())
-        : await c.mintCertificate(name, college, eventId, dataHash, meta());
-      setBusy("Minting on MST Blockchain…");
-      const receipt = await tx.wait();
-      const log = receipt.logs.map((l) => { try { return c.interface.parseLog(l); } catch { return null; } }).find((l) => l?.name === "CertificateMinted");
-      const a = log.args;
+      let a, txHash;
+      if (viaRelayer) {
+        setBusy("Minting on MST Blockchain (gasless)…");
+        const res = await fetch("/api/mint", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ studentName: name, collegeName: college, eventId, dataHash, tokenURI: meta(), recipient: recipient || account || "" })
+        });
+        const j = await res.json().catch(() => ({ error: `Relayer error ${res.status}` }));
+        if (!res.ok) throw new Error(j.error || `Relayer error ${res.status}`);
+        a = j; txHash = j.txHash;
+      } else {
+        const signer = await new BrowserProvider(window.ethereum).getSigner();
+        const c = new Contract(contractInfo.address, contractInfo.abi, signer);
+        setBusy("Confirm the transaction in MetaMask…");
+        const tx = isOwner
+          ? await c.issueCertificate(recipient || account, name, college, eventId, dataHash, meta())
+          : await c.mintCertificate(name, college, eventId, dataHash, meta());
+        setBusy("Minting on MST Blockchain…");
+        const receipt = await tx.wait();
+        a = receipt.logs.map((l) => { try { return c.interface.parseLog(l); } catch { return null; } }).find((l) => l?.name === "CertificateMinted").args;
+        txHash = tx.hash;
+      }
       const data = {
         tokenId: Number(a.tokenId), certificateId: a.certificateId, studentId: a.studentId,
         studentName: a.studentName, collegeId: a.collegeId, collegeName: a.collegeName,
         issueDate: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" }),
-        txHash: tx.hash
+        txHash
       };
       data.verifyText = `${EXPLORER}/token/${contractInfo.address}?a=${data.tokenId} | ${data.certificateId}`;
       const canvas = drawCertificate(data);
@@ -249,35 +261,32 @@ function App() {
       </p>
 
       <div style={S.card}>
-        {!account ? (
-          <div style={{ textAlign: "center" }}><button style={S.btn} onClick={connect}>Connect MetaMask</button></div>
-        ) : (
-          <>
-            <div style={{ color: "#8f8", fontSize: 13 }}>● Connected <span style={S.mono}>{account}</span> {isOwner && <b style={{ color: "#fc0" }}>(Issuer / Owner — unlimited issuing)</b>}</div>
+        <div style={{ fontSize: 13, marginBottom: 6 }}>
+          {account
+            ? <span style={{ color: "#8f8" }}>● Connected <span style={S.mono}>{account}</span> {isOwner && <b style={{ color: "#fc0" }}>(Issuer / Owner)</b>}</span>
+            : <span style={{ color: "#aaa" }}>No wallet needed — minting is gasless via relayer. <a href="#" style={{ color: "#f66" }} onClick={(e) => { e.preventDefault(); connect(); }}>Connect MetaMask</a> to receive the NFT in your wallet.</span>}
+        </div>
 
-            <label style={S.label}>Student Full Name</label>
-            <input style={S.input} value={studentName} onChange={(e) => setStudentName(e.target.value)} placeholder="e.g. Ananya Rao" />
+        <label style={S.label}>Student Full Name</label>
+        <input style={S.input} value={studentName} onChange={(e) => setStudentName(e.target.value)} placeholder="e.g. Ananya Rao" />
 
-            <label style={S.label}>College Name</label>
-            <input style={S.input} value={collegeName} onChange={(e) => setCollegeName(e.target.value)} />
-            {collegePreview && (
-              <div style={{ fontSize: 13, color: "#aaa" }}>
-                College ID: <b style={{ color: "#fff" }}>{collegePreview.id}</b>{" "}
-                {collegePreview.isNew ? "(new — will be registered on-chain)" : `(registered · ${collegePreview.students} students certified)`}
-              </div>
-            )}
-
-            {isOwner && (<>
-              <label style={S.label}>Student Wallet (optional — defaults to your wallet)</label>
-              <input style={S.input} value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="0x…" />
-            </>)}
-
-            {error && <div style={{ color: "#f66", margin: "12px 0" }}>{error}</div>}
-            <div style={{ marginTop: 18 }}>
-              <button style={{ ...S.btn, opacity: busy ? 0.5 : 1 }} disabled={!!busy} onClick={mint}>{busy || "Mint Certificate NFT"}</button>
-            </div>
-          </>
+        <label style={S.label}>College Name</label>
+        <input style={S.input} value={collegeName} onChange={(e) => setCollegeName(e.target.value)} />
+        {collegePreview && (
+          <div style={{ fontSize: 13, color: "#aaa" }}>
+            College ID: <b style={{ color: "#fff" }}>{collegePreview.id}</b>{" "}
+            {collegePreview.isNew ? "(new — will be registered on-chain)" : `(registered · ${collegePreview.students} students certified)`}
+          </div>
         )}
+
+        <label style={S.label}>Student Wallet (optional — NFT is sent here)</label>
+        <input style={S.input} value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder={account || "0x… (leave empty to keep with issuer)"} />
+
+        {error && <div style={{ color: "#f66", margin: "12px 0" }}>{error}</div>}
+        <div style={{ marginTop: 18, display: "flex", gap: 12, flexWrap: "wrap" }}>
+          <button style={{ ...S.btn, opacity: busy ? 0.5 : 1 }} disabled={!!busy} onClick={() => mint(true)}>{busy || "Mint Certificate (Gasless)"}</button>
+          {account && !busy && <button style={{ ...S.btn, background: "transparent", border: "1px solid #666" }} onClick={() => mint(false)}>Mint with my wallet (pay gas)</button>}
+        </div>
       </div>
 
       {result && (
