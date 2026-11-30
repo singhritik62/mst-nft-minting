@@ -247,13 +247,26 @@ function VerifyRecord({ rec, S, secondary, other }) {
         <div>College ID: <b style={S.mono}>{rec.collegeId}</b></div>
         <div>Issued: <b>{fmtDate(rec.issueDate)}</b></div>
         <div>NFT Token:{" "}
-          <a style={{ color: "#f66" }} target="_blank" rel="noreferrer" href={`${EXPLORER}/token/${rec.address}?a=${rec.tokenId}`}>#{rec.tokenId}</a>
+          <a style={{ color: "#f66" }} target="_blank" rel="noreferrer" href={`${EXPLORER}/token/${rec.address}/instance/${rec.tokenId}`}>#{rec.tokenId}</a>
         </div>
         <div style={{ gridColumn: "1 / -1" }}>Holder: <span style={S.mono}>{rec.owner}</span></div>
         <div style={{ gridColumn: "1 / -1" }}>
           Contract{rec.legacy ? " (legacy v2)" : ""}:{" "}
           <a style={{ ...S.mono, color: "#f66" }} target="_blank" rel="noreferrer" href={`${EXPLORER}/address/${rec.address}`}>{rec.address}</a>
         </div>
+      </div>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 18 }}>
+        <a style={{ ...S.btn, textDecoration: "none", display: "inline-block" }} target="_blank" rel="noreferrer"
+          href={`${EXPLORER}/token/${rec.address}/instance/${rec.tokenId}`}>
+          Verify on MSTScan ↗
+        </a>
+        {!rec.legacy && (
+          <a style={{ ...S.btn, background: "transparent", border: "1px solid #666", textDecoration: "none", display: "inline-block" }}
+            target="_blank" rel="noreferrer"
+            href={`https://mstblockchain.com/nft-minting/verify/${encodeURIComponent(rec.certificateId)}`}>
+            Verify on mstblockchain.com ↗
+          </a>
+        )}
       </div>
     </div>
   );

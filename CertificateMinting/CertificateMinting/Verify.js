@@ -203,12 +203,12 @@ const Record = ({ rec, secondary, first }) => {
       </div>
 
       <a
-        href={`${EXPLORER_URL}/token/${rec.address}?a=${rec.tokenId}`}
+        href={`${EXPLORER_URL}/token/${rec.address}/instance/${rec.tokenId}`}
         target="_blank"
         rel="noreferrer"
         className="flex items-center justify-center gap-2 px-6 py-3 rounded-full border border-red-600 button-gradient-bg text-white font-semibold shadow-md transition self-start"
       >
-        View on MSTScan {reactIcons.walletArrow}
+        Verify on MSTScan {reactIcons.walletArrow}
       </a>
     </div>
   );
