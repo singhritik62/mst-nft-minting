@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserProvider, Contract, JsonRpcProvider, isAddress } from "ethers";
 import qrcode from "qrcode-generator";
 import contractInfo from "./contract.json";
+import legacyInfo from "./contract.v2.json";
 
 const CHAIN_ID = contractInfo.chainId;
 const RPC = contractInfo.rpc;
@@ -191,59 +192,101 @@ async function loadCertificate(tokenId) {
 }
 
 // ---------- verification page (/?verify=CERT-…) ----------
+// Checks the live contract AND the legacy v2 contract (certificates issued before the upgrade).
+// Old v2 QR codes point to MSTScan directly; this lookup covers IDs typed or pasted here.
+const legacyContract = new Contract(legacyInfo.address, legacyInfo.abi, new JsonRpcProvider(RPC));
+
+async function lookup(contract, certId, legacy) {
+  const tokenId = Number(await contract.tokenIdByCertificateId(certId));
+  if (!tokenId) return null;
+  const [cert, owner] = await Promise.all([contract.getCertificate(tokenId), contract.ownerOf(tokenId)]);
+  const c = cert.toObject();
+  return {
+    legacy,
+    address: legacy ? legacyInfo.address : contractInfo.address,
+    tokenId,
+    owner,
+    certificateId: c.certificateId,
+    studentId: c.studentId,
+    studentName: c.studentName,
+    collegeId: c.collegeId,
+    collegeName: c.collegeName,
+    issueDate: c.issueDate,
+    revoked: legacy ? false : c.revoked, // v2 had no revocation
+    revokeReason: legacy ? "" : c.revokeReason
+  };
+}
+
+function VerifyRecord({ rec, S, secondary, other }) {
+  return (
+    <div style={secondary ? { marginTop: 24, paddingTop: 18, borderTop: "1px solid #333" } : {}}>
+      {secondary && (
+        <div style={{ color: "#fc0", fontWeight: 700, marginBottom: 8 }}>
+          {other && other.studentName.trim().toLowerCase() !== rec.studentName.trim().toLowerCase()
+            ? "This ID also exists on the legacy (v2) contract as a DIFFERENT certificate — match the student name on the certificate:"
+            : "Also found on the legacy (v2) contract:"}
+        </div>
+      )}
+      {!rec.revoked && (
+        <div style={{ color: "#8f8", fontSize: secondary ? 16 : 20, fontWeight: 700 }}>
+          ✔ Authentic — issued on MST Blockchain{rec.legacy ? " (legacy v2 certificate)" : ""}
+        </div>
+      )}
+      {rec.revoked && (
+        <div style={{ color: "#f66", fontSize: 20, fontWeight: 700 }}>✕ REVOKED{rec.revokeReason ? ` — ${rec.revokeReason}` : ""}</div>
+      )}
+      {rec.legacy && (
+        <div style={{ fontSize: 12, color: "#aaa", marginTop: 4 }}>
+          Issued before the contract upgrade. Legacy certificates remain permanently valid on-chain.
+        </div>
+      )}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 16, fontSize: 14 }}>
+        <div>Student: <b>{rec.studentName}</b></div>
+        <div>Student ID: <b style={S.mono}>{rec.studentId}</b></div>
+        <div>College: <b>{rec.collegeName}</b></div>
+        <div>College ID: <b style={S.mono}>{rec.collegeId}</b></div>
+        <div>Issued: <b>{fmtDate(rec.issueDate)}</b></div>
+        <div>NFT Token:{" "}
+          <a style={{ color: "#f66" }} target="_blank" rel="noreferrer" href={`${EXPLORER}/token/${rec.address}?a=${rec.tokenId}`}>#{rec.tokenId}</a>
+        </div>
+        <div style={{ gridColumn: "1 / -1" }}>Holder: <span style={S.mono}>{rec.owner}</span></div>
+        <div style={{ gridColumn: "1 / -1" }}>
+          Contract{rec.legacy ? " (legacy v2)" : ""}:{" "}
+          <a style={{ ...S.mono, color: "#f66" }} target="_blank" rel="noreferrer" href={`${EXPLORER}/address/${rec.address}`}>{rec.address}</a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function VerifyView({ certId, S }) {
   const [state, setState] = useState({ status: "loading" });
   useEffect(() => {
     (async () => {
-      try {
-        const tokenId = Number(await readContract.tokenIdByCertificateId(certId));
-        if (!tokenId) return setState({ status: "notfound" });
-        const row = await loadCertificate(tokenId);
-        const owner = await readContract.ownerOf(tokenId);
-        setState({ status: row.revoked ? "revoked" : "valid", row, owner });
-      } catch (e) {
-        setState({ status: "error", error: errText(e) });
+      const [current, legacy] = await Promise.allSettled([lookup(readContract, certId, false), lookup(legacyContract, certId, true)]);
+      const cur = current.status === "fulfilled" ? current.value : null;
+      const leg = legacy.status === "fulfilled" ? legacy.value : null;
+      if (cur || leg) return setState({ status: "found", primary: cur || leg, secondary: cur && leg ? leg : null });
+      if (current.status === "rejected" && legacy.status === "rejected") {
+        return setState({ status: "error", error: errText(current.reason) });
       }
+      setState({ status: "notfound" });
     })();
   }, [certId]);
 
-  const { status, row, owner } = state;
   return (
     <div style={S.card}>
       <h2 style={{ marginTop: 0 }}>Certificate Verification</h2>
       <div style={{ ...S.mono, color: "#aaa", marginBottom: 16 }}>{certId}</div>
-      {status === "loading" && <div>Checking MST Blockchain…</div>}
-      {status === "notfound" && <div style={{ color: "#f66", fontSize: 18 }}>✕ No certificate with this ID exists on-chain.</div>}
-      {status === "error" && <div style={{ color: "#f66" }}>Could not verify: {state.error}</div>}
-      {row && (
-        <>
-          {status === "valid" && <div style={{ color: "#8f8", fontSize: 20, fontWeight: 700 }}>✔ Authentic — issued on MST Blockchain</div>}
-          {status === "revoked" && (
-            <div style={{ color: "#f66", fontSize: 20, fontWeight: 700 }}>
-              ✕ REVOKED{row.revokeReason ? ` — ${row.revokeReason}` : ""}
-            </div>
-          )}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 16, fontSize: 14 }}>
-            <div>Student: <b>{row.studentName}</b></div>
-            <div>Student ID: <b style={S.mono}>{row.studentId}</b></div>
-            <div>College: <b>{row.collegeName}</b></div>
-            <div>College ID: <b style={S.mono}>{row.collegeId}</b></div>
-            <div>Issued: <b>{fmtDate(row.issueDate)}</b></div>
-            <div>NFT Token:{" "}
-              <a style={{ color: "#f66" }} target="_blank" rel="noreferrer" href={`${EXPLORER}/token/${contractInfo.address}?a=${row.tokenId}`}>#{row.tokenId}</a>
-            </div>
-            <div style={{ gridColumn: "1 / -1" }}>Holder: <span style={S.mono}>{owner}</span></div>
-            <div style={{ gridColumn: "1 / -1" }}>
-              Contract:{" "}
-              <a style={{ ...S.mono, color: "#f66" }} target="_blank" rel="noreferrer" href={`${EXPLORER}/address/${contractInfo.address}`}>
-                {contractInfo.address}
-              </a>
-            </div>
-          </div>
-          <div style={{ fontSize: 12, color: "#888", marginTop: 14 }}>
-            All details above are read live from the {contractInfo.networkName} contract — nothing comes from this website's server.
-          </div>
-        </>
+      {state.status === "loading" && <div>Checking MST Blockchain…</div>}
+      {state.status === "notfound" && <div style={{ color: "#f66", fontSize: 18 }}>✕ No certificate with this ID exists on-chain.</div>}
+      {state.status === "error" && <div style={{ color: "#f66" }}>Could not verify: {state.error}</div>}
+      {state.primary && <VerifyRecord rec={state.primary} S={S} />}
+      {state.secondary && <VerifyRecord rec={state.secondary} S={S} secondary other={state.primary} />}
+      {state.primary && (
+        <div style={{ fontSize: 12, color: "#888", marginTop: 14 }}>
+          All details above are read live from the {contractInfo.networkName} contracts — nothing comes from this website's server.
+        </div>
       )}
       <div style={{ marginTop: 20 }}><a href="/" style={{ color: "#f66" }}>← Back to minting</a></div>
     </div>
