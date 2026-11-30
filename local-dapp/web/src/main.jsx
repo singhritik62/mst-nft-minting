@@ -154,6 +154,8 @@ const fmtDate = (secs) =>
   new Date(Number(secs) * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
 // QR / verify links always use the public site, so certificates drawn on localhost or a preview
 // deployment still verify for anyone. Verification itself reads only from the chain.
+// Set to true once mstblockchain.com runs the new CertificateMinting/Verify.js (its old page rejects v4 links).
+const MAIN_SITE_VERIFY_LIVE = false;
 const PUBLIC_SITE = contractInfo.publicSite || "https://mst-nft-minting.vercel.app";
 const verifyUrl = (certId) => `${PUBLIC_SITE}/?verify=${encodeURIComponent(certId)}`;
 const toData = (row) => ({
@@ -260,7 +262,7 @@ function VerifyRecord({ rec, S, secondary, other }) {
           href={`${EXPLORER}/token/${rec.address}/instance/${rec.tokenId}`}>
           Verify on MSTScan ↗
         </a>
-        {!rec.legacy && (
+        {MAIN_SITE_VERIFY_LIVE && !rec.legacy && (
           <a style={{ ...S.btn, background: "transparent", border: "1px solid #666", textDecoration: "none", display: "inline-block" }}
             target="_blank" rel="noreferrer"
             href={`https://mstblockchain.com/nft-minting/verify/${encodeURIComponent(rec.certificateId)}`}>
