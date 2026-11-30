@@ -1,5 +1,5 @@
 // POST /api/mint — gasless certificate claim.
-// Body: { studentName, usn, collegeNumber, requestId (UUID), accessCode, recipient? }
+// Body: { studentName, usn, collegeNumber, requestId (UUID), accessCode, recipient (student wallet, required) }
 //
 // Responses:
 //   200 { status: "confirmed", ...certificate }            minted (or this requestId was already minted)
@@ -51,7 +51,10 @@ async function processMint(b) {
   if (Number(college.number) === 0) return { code: 400, body: { error: "Unknown college" } };
   if (!college.active) return { code: 400, body: { error: "College is not accepting certificates" } };
 
-  const recipient = b.recipient || wallet.address;
+  const recipient = b.recipient;
+  if (recipient.toLowerCase() === wallet.address.toLowerCase()) {
+    return { code: 400, body: { error: "Enter your own wallet address, not the issuer's." } };
+  }
   const issuedAt = new Date().toISOString();
   const metadata = {
     name: `Certificate — ${studentName}`,
@@ -103,7 +106,9 @@ async function handler(req, res) {
   const collegeNumber = Number(b.collegeNumber);
   if (!Number.isInteger(collegeNumber) || collegeNumber < 1) return res.status(400).json({ error: "Select a college" });
   if (!L.REQUEST_ID_RE.test(String(b.requestId || ""))) return res.status(400).json({ error: "Invalid request ID" });
-  if (b.recipient && !isAddress(b.recipient)) return res.status(400).json({ error: "Invalid wallet address" });
+  if (!b.recipient || !isAddress(b.recipient) || /^0x0{40}$/i.test(b.recipient)) {
+    return res.status(400).json({ error: "Enter your wallet address — the certificate NFT is sent there." });
+  }
 
   // Per-USN cooldown: repeated hammering for one student (beyond normal retries) is throttled.
   if (L.rateLimited(`usn:${collegeNumber}:${usn}`, 5, 10 * 60_000)) {

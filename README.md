@@ -1,8 +1,9 @@
 # MST NFT Certificate Minting
 
 On-chain, soulbound participation certificates on **MST Mainnet** (chain ID `4646`, gas token **MSTC**).
-Students claim a certificate gaslessly with their name, college and USN; a relayer mints it and the
-certificate image is generated from the official template with the student's name.
+Students claim a certificate themselves — name, USN, college and **their wallet address** — and a relayer
+mints it straight to their wallet, paying the gas. No admin action is needed per student. The certificate
+image is generated from the official template with the student's name.
 
 **Live:** https://mst-nft-minting.vercel.app
 
@@ -27,7 +28,7 @@ Registered colleges: `COL-0001` — Dayananda Sagar College of Engineering.
 
 ```
 Student (browser)                      Relayer (Vercel /api)                   Contract (MST Mainnet)
-name + USN + college + access code ─►  validate, rate-limit, check balance ─►  issueCertificate()
+name + USN + college + wallet + code ►  validate, rate-limit, check balance ─►  issueCertificate()
                                         studentKey = HMAC(USN_SALT, college:USN)  · one per studentKey
                                         dataHash   = hash(requestId)              · one per request
 ◄── progress: submitting → processing → confirmed → certificate ready           · daily cap, pausable
@@ -59,6 +60,7 @@ corner. The QR opens `/?verify=CERT-…`, which reads the chain and shows **Auth
 | Slow network | `/api/mint` returns `202 pending`; the UI polls `/api/status` and shows progress |
 | Wrongly issued certificate | `revokeCertificate(tokenId, reason)` — stays on-chain marked revoked, frees the USN for a corrected re-issue |
 | Certificate trading | Soulbound: transfers and approvals revert |
+| NFT not reaching the student | Wallet address is required; the relayer refuses empty, invalid, zero or issuer addresses |
 | Emergency | Admin `pause()` stops all issuing |
 
 Not professionally audited. Reviewed in-house, 31 contract tests and a 36-check relayer end-to-end
@@ -135,6 +137,7 @@ server at it (the deploy script rewrites `web/src/contract.json`; redeploy to `m
 1. **Admin panel** (connect the admin wallet in MetaMask): register the college if new, check relayer health.
 2. Top up the relayer wallet (`0xd39E…81c5`) — ~0.5 MSTC covers hundreds of claims.
 3. Set a fresh `RELAYER_ACCESS_CODE` on Vercel and redeploy; share the code at the event.
-4. Students open the site, enter name + USN + access code, and download their certificate.
+4. Students open the site, enter name + USN + **wallet address** (or click Connect MetaMask) + access code.
+   The NFT is minted to their wallet and they download the certificate image. No admin action needed.
 5. Wrong name? Revoke it in the admin panel with a reason; the student can claim again.
 6. Problem? **Pause issuing** in the admin panel.

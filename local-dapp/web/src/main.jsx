@@ -420,6 +420,7 @@ function App() {
     }
     const [a] = await window.ethereum.request({ method: "eth_requestAccounts" });
     setAccount(a);
+    setRecipient((cur) => cur || a); // fill the wallet field with the connected account
   };
 
   const showResult = async (row, hash) => {
@@ -461,7 +462,8 @@ function App() {
     if (name.length > 100) return setError("Name is too long (max 100 characters).");
     if (!/^[A-Z0-9]{5,20}$/.test(usnNorm)) return setError("Enter a valid USN / Roll No. (5–20 letters and digits).");
     if (!collegeNumber) return setError("Select a college.");
-    if (recipient && !isAddress(recipient)) return setError("Wallet address is invalid.");
+    if (!recipient.trim()) return setError("Enter your wallet address (or click Connect MetaMask) — your certificate NFT is sent there.");
+    if (!isAddress(recipient.trim())) return setError("That wallet address is not valid. It should start with 0x and be 42 characters long.");
     if (!accessCode.trim()) return setError("Enter the access code given at the event.");
 
     if (!requestIdRef.current) requestIdRef.current = crypto.randomUUID();
@@ -471,7 +473,7 @@ function App() {
       const res = await fetch("/api/mint", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentName: name, usn: usnNorm, collegeNumber: Number(collegeNumber), recipient: recipient || account || "", accessCode: accessCode.trim(), requestId })
+        body: JSON.stringify({ studentName: name, usn: usnNorm, collegeNumber: Number(collegeNumber), recipient: recipient.trim(), accessCode: accessCode.trim(), requestId })
       });
       const j = await res.json().catch(() => ({ error: `Relayer error ${res.status}` }));
       if (res.status === 409 && j.status === "already_claimed") {
@@ -526,8 +528,7 @@ function App() {
               {account
                 ? <span style={{ color: "#8f8" }}>● Connected <span style={S.mono}>{account}</span>{" "}
                     {roles.admin && <b style={{ color: "#fc0" }}>(Admin)</b>} {roles.issuer && <b style={{ color: "#fc0" }}>(Issuer)</b>}</span>
-                : <span style={{ color: "#aaa" }}>No wallet or gas needed.{" "}
-                    <a href="#" style={{ color: "#f66" }} onClick={(e) => { e.preventDefault(); connect(); }}>Connect MetaMask</a> to receive the NFT in your own wallet.</span>}
+                : <span style={{ color: "#aaa" }}>Free to claim — no gas needed. Your certificate NFT is sent to your wallet.</span>}
             </div>
 
             <label style={S.label}>Student Full Name</label>
@@ -545,8 +546,16 @@ function App() {
               ))}
             </select>
 
-            <label style={S.label}>Your Wallet (optional — the NFT is sent here)</label>
-            <input style={S.input} value={recipient} disabled={busy} onChange={(e) => setRecipient(e.target.value)} placeholder={account || "0x… (leave empty to keep with the issuer)"} />
+            <label style={S.label}>Your Wallet Address (required — your certificate NFT is sent here)</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input style={{ ...S.input, ...S.mono, fontSize: 15 }} value={recipient} disabled={busy} onChange={(e) => setRecipient(e.target.value)} placeholder="0x…" />
+              {!account && (
+                <button style={{ ...S.btn, background: "transparent", border: "1px solid #666", padding: "0 18px", fontSize: 14 }} disabled={busy} onClick={connect}>
+                  Connect MetaMask
+                </button>
+              )}
+            </div>
+            <div style={{ fontSize: 12, color: "#888" }}>No gas needed — paste any wallet you own, or connect MetaMask to fill it in.</div>
 
             <label style={S.label}>Event Access Code</label>
             <input style={S.input} value={accessCode} disabled={busy} onChange={(e) => setAccessCode(e.target.value)} placeholder="Given by the organiser at the event" />
