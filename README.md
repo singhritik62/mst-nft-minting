@@ -14,8 +14,8 @@ image is generated from the official template with the student's name.
 | Contract | [`0xc7978f708596974f5b65fCC3D616a55AFBde7Ea5`](https://mstscan.com/address/0xc7978f708596974f5b65fCC3D616a55AFBde7Ea5) |
 | Network | MST Mainnet · chain ID 4646 · RPC `https://mariorpc.mstblockchain.com` · explorer https://mstscan.com |
 | Standard | ERC-721 (soulbound) · `Workshop Certificate` / `WCCERT` |
-| Admin | `0x9B18dAF9b545Bf77eE2Fc699251c40D69C3a3e3e` (registers colleges, pauses, sets cap, manages roles) |
-| Issuer (relayer) | `0xd39E77422301B8D5f4e7a55aB316295E588881c5` (can only issue / revoke) |
+| Admin + issuer (relayer) | `0xd39E77422301B8D5f4e7a55aB316295E588881c5` — signs every claim (key on Vercel) **and** administers (colleges, cap, pause, roles) |
+| Backup admin | `0x9B18dAF9b545Bf77eE2Fc699251c40D69C3a3e3e` — keep offline; can remove the relayer's roles if its key is ever exposed |
 | Compiler | Solidity 0.8.30 · EVM `osaka` · OpenZeppelin Contracts 5.6.1 |
 | ABI | [`abi/WorkshopCertificateNFT.v4.json`](abi/WorkshopCertificateNFT.v4.json) |
 
@@ -64,7 +64,7 @@ corner. The QR opens `/?verify=CERT-…`, which reads the chain and shows **Auth
 | Risk | Protection |
 |---|---|
 | Forged certificates | Only `ISSUER_ROLE` can mint; there is no public mint |
-| Leaked relayer key | Relayer is a separate wallet with issue/revoke rights only; admin can remove its role. Daily cap limits damage |
+| Leaked relayer key | The relayer wallet is also an admin (by choice), so a leak is serious: use the backup admin `0x9B18…` to revoke its roles and pause. Daily cap limits damage until then |
 | Double claim / retries | Request ID → `dataHash`, unique on-chain; a retry returns the existing certificate |
 | One student, many claims | `studentKey = HMAC(USN_SALT, college:USN)`, unique on-chain. The USN itself is never stored on-chain |
 | Bots draining the relayer | Per-IP limit (10/min), per-USN cooldown (5 / 10 min), on-chain daily cap (default 500) |
