@@ -1,5 +1,5 @@
 // POST /api/mint — gasless certificate claim.
-// Body: { studentName, usn, collegeNumber, requestId (UUID), accessCode, recipient (student wallet, required) }
+// Body: { studentName, usn, collegeNumber, requestId (UUID), recipient (student wallet, required) }
 //
 // Responses:
 //   200 { status: "confirmed", ...certificate }            minted (or this requestId was already minted)
@@ -11,7 +11,7 @@
 //   * Idempotent: requestId -> dataHash; the contract refuses a second mint for the same dataHash,
 //     and a retried request returns the existing certificate.
 //   * One per student: HMAC(college, USN) studentKey enforced on-chain.
-//   * Drain protection: access code + per-IP and per-USN rate limits + on-chain daily cap
+//   * Drain protection: per-IP and per-USN rate limits + on-chain daily cap
 //     + refuses to send when the relayer balance is below MIN_RELAYER_BALANCE.
 //   * Nonce-safe: sequential sending per instance, retry on nonce errors.
 const { isAddress } = require("ethers");
@@ -97,7 +97,6 @@ async function handler(req, res) {
 
   const b = L.parseBody(req);
   if (!b) return res.status(400).json({ error: "Invalid JSON" });
-  if (!L.codeMatches(b.accessCode, process.env.RELAYER_ACCESS_CODE)) return res.status(401).json({ error: "Invalid access code" });
 
   const studentName = L.cleanName(b.studentName);
   if (!studentName || studentName.length > 100) return res.status(400).json({ error: "Student name required (max 100 characters)" });

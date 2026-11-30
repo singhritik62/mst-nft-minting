@@ -2,7 +2,6 @@
 //
 // Env (Vercel → Project → Settings → Environment Variables):
 //   RELAYER_PRIVATE_KEY   required  wallet holding ISSUER_ROLE (NOT the admin wallet)
-//   RELAYER_ACCESS_CODE   required  code students enter at the event
 //   USN_SALT              required  secret (>= 16 chars) used to hash USNs. NEVER change it after
 //                                   launch, or "one certificate per student" stops recognising USNs.
 //   MIN_RELAYER_BALANCE   optional  stop issuing below this many MSTC (default 0.05)
@@ -22,7 +21,6 @@ const cfg = {
 
 function configError() {
   if (!process.env.RELAYER_PRIVATE_KEY) return "RELAYER_PRIVATE_KEY missing";
-  if (!process.env.RELAYER_ACCESS_CODE) return "RELAYER_ACCESS_CODE missing";
   if (!process.env.USN_SALT || process.env.USN_SALT.length < 16) return "USN_SALT missing or shorter than 16 characters";
   return null;
 }
@@ -58,11 +56,6 @@ const studentKeyFor = (collegeNumber, usn) =>
   "0x" + crypto.createHmac("sha256", process.env.USN_SALT).update(`${collegeNumber}:${usn}`).digest("hex");
 const dataHashFor = (requestId) => keccak256(toUtf8Bytes(`request:${String(requestId).toLowerCase()}`));
 
-function codeMatches(given, expected) {
-  const a = Buffer.from(String(given || ""));
-  const b = Buffer.from(String(expected));
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
 
 // ---------------------------------------------------------------- rate limit (per instance)
 const hits = new Map();
@@ -165,5 +158,5 @@ const resetForTests = () => { clients = undefined; hits.clear(); queue = Promise
 
 module.exports = {
   cfg, configError, getClients, cleanName, normalizeUsn, USN_RE, REQUEST_ID_RE, studentKeyFor, dataHashFor,
-  codeMatches, rateLimited, clientIp, sendWithRetry, errorName, certificateResponse, health, parseBody, resetForTests
+  rateLimited, clientIp, sendWithRetry, errorName, certificateResponse, health, parseBody, resetForTests
 };

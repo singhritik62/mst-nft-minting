@@ -390,7 +390,6 @@ function App() {
   const [studentName, setStudentName] = useState("");
   const [usn, setUsn] = useState("");
   const [recipient, setRecipient] = useState("");
-  const [accessCode, setAccessCode] = useState(() => sessionStorage.getItem("accessCode") || "");
   const [phase, setPhase] = useState("");        // "", submitting, processing, confirmed, ready
   const [txHash, setTxHash] = useState("");
   const [error, setError] = useState("");
@@ -497,7 +496,6 @@ function App() {
     if (!collegeNumber) return setError("Select a college.");
     if (!recipient.trim()) return setError("Enter your wallet address (or click Connect Wallet) — your certificate NFT is sent there.");
     if (!isAddress(recipient.trim())) return setError("That wallet address is not valid. It should start with 0x and be 42 characters long.");
-    if (!accessCode.trim()) return setError("Enter the access code given at the event.");
 
     if (!requestIdRef.current) requestIdRef.current = crypto.randomUUID();
     const requestId = requestIdRef.current;
@@ -506,7 +504,7 @@ function App() {
       const res = await fetch("/api/mint", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentName: name, usn: usnNorm, collegeNumber: Number(collegeNumber), recipient: recipient.trim(), accessCode: accessCode.trim(), requestId })
+        body: JSON.stringify({ studentName: name, usn: usnNorm, collegeNumber: Number(collegeNumber), recipient: recipient.trim(), requestId })
       });
       const j = await res.json().catch(() => ({ error: `Relayer error ${res.status}` }));
       if (res.status === 409 && j.status === "already_claimed") {
@@ -515,7 +513,6 @@ function App() {
         return;
       }
       if (!res.ok && res.status !== 202) throw new Error(j.error || `Relayer error ${res.status}`);
-      sessionStorage.setItem("accessCode", accessCode.trim());
 
       if (j.status === "pending") {
         setTxHash(j.txHash || "");
@@ -589,9 +586,6 @@ function App() {
               )}
             </div>
             <div style={{ fontSize: 12, color: "#888" }}>No gas needed. Copy your address from the BridgeKey app (Receive → copy) and paste it, or open this site in BridgeKey's browser and tap Connect Wallet. Any MST-compatible wallet works.</div>
-
-            <label style={S.label}>Event Access Code</label>
-            <input style={S.input} value={accessCode} disabled={busy} onChange={(e) => setAccessCode(e.target.value)} placeholder="Given by the organiser at the event" />
 
             <ClaimProgress phase={phase} txHash={txHash} S={S} />
 

@@ -54,7 +54,7 @@ corner. The QR opens `/?verify=CERT-…`, which reads the chain and shows **Auth
 | Leaked relayer key | Relayer is a separate wallet with issue/revoke rights only; admin can remove its role. Daily cap limits damage |
 | Double claim / retries | Request ID → `dataHash`, unique on-chain; a retry returns the existing certificate |
 | One student, many claims | `studentKey = HMAC(USN_SALT, college:USN)`, unique on-chain. The USN itself is never stored on-chain |
-| Bots draining the relayer | Event access code, per-IP limit (10/min), per-USN cooldown (5 / 10 min), on-chain daily cap (default 500) |
+| Bots draining the relayer | Per-IP limit (10/min), per-USN cooldown (5 / 10 min), on-chain daily cap (default 500) |
 | Relayer running out of gas | Refuses to send below `MIN_RELAYER_BALANCE`; `/api/health` returns 503 and the admin panel shows a red alert |
 | Nonce collisions | Transactions are sent one at a time per instance; nonce errors are retried with a fresh nonce |
 | Slow network | `/api/mint` returns `202 pending`; the UI polls `/api/status` and shows progress |
@@ -96,7 +96,6 @@ RPC_URL=https://mariorpc.mstblockchain.com
 CHAIN_ID=4646
 PRIVATE_KEY=            # admin / deployer — keep OFF Vercel
 RELAYER_PRIVATE_KEY=    # issuer wallet, must differ from PRIVATE_KEY
-RELAYER_ACCESS_CODE=    # code students enter at the event (8+ characters)
 USN_SALT=               # random secret, 16+ chars — NEVER change after launch
 ```
 
@@ -109,7 +108,6 @@ so a push can never replace production with a build of the wrong folder.
 | Variable | Required | Notes |
 |---|---|---|
 | `RELAYER_PRIVATE_KEY` | yes | issuer wallet key |
-| `RELAYER_ACCESS_CODE` | yes | change per event |
 | `USN_SALT` | yes | same value as `.env`; changing it breaks one-per-USN |
 | `MIN_RELAYER_BALANCE` | no | default `0.05` MSTC |
 | `RECEIPT_WAIT_MS` | no | default `8000` |
@@ -128,7 +126,7 @@ npx hardhat run scripts/deploy-v3.js --network mst  # deploy to MST Mainnet (spe
 cd web
 npm install
 # local site + relayer (reads env from the shell)
-RELAYER_PRIVATE_KEY=... RELAYER_ACCESS_CODE=... USN_SALT=... npm run dev   # http://localhost:5173
+RELAYER_PRIVATE_KEY=... USN_SALT=... npm run dev   # http://localhost:5173
 npm run build
 vercel deploy --prod
 ```
@@ -140,8 +138,8 @@ server at it (the deploy script rewrites `web/src/contract.json`; redeploy to `m
 
 1. **Admin panel** (connect the admin wallet in MetaMask): register the college if new, check relayer health.
 2. Top up the relayer wallet (`0xd39E…81c5`) — ~0.5 MSTC covers hundreds of claims.
-3. Set a fresh `RELAYER_ACCESS_CODE` on Vercel and redeploy; share the code at the event.
-4. Students open the site, enter name + USN + **wallet address** (or click Connect MetaMask) + access code.
+3. Share the site link with students (lower the daily cap in the admin panel if you expect fewer claims).
+4. Students open the site, enter name + USN + **wallet address** (or tap Connect Wallet).
    The NFT is minted to their wallet and they download the certificate image. No admin action needed.
    Recommended wallet: **BridgeKey** (MST's native wallet) — copy the address from the app, or open the
    site in BridgeKey's built-in browser / extension and tap *Connect Wallet* (EIP-6963 discovery prefers BridgeKey).
