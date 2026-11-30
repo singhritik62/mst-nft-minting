@@ -162,7 +162,6 @@ const toData = (row) => ({
   studentName: row.studentName,
   collegeId: row.collegeId,
   collegeName: row.collegeName,
-  mintedTo: row.mintedTo,
   revoked: row.revoked,
   revokeReason: row.revokeReason,
   issueDate: row.issueDate ? fmtDate(row.issueDate) : "",
@@ -492,6 +491,7 @@ function App() {
     const usnNorm = usn.toUpperCase().replace(/[\s\-_/.]/g, "");
     if (!name) return setError("Enter the student name.");
     if (name.length > 100) return setError("Name is too long (max 100 characters).");
+    if (/["\\]/.test(name)) return setError('Name cannot contain " or \\ characters.');
     if (!/^[A-Z0-9]{5,20}$/.test(usnNorm)) return setError("Enter a valid USN / Roll No. (5–20 letters and digits).");
     if (!collegeNumber) return setError("Select a college.");
     if (!recipient.trim()) return setError("Enter your wallet address (or click Connect Wallet) — your certificate NFT is sent there.");

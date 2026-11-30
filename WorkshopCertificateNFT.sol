@@ -1,11 +1,4 @@
 // SPDX-License-Identifier: MIT
-// IMPORTANT (MST Testnet compatibility):
-// - MST testnet RPC currently fails on the Cancun opcode `MCOPY`
-// - OpenZeppelin v5 uses `mcopy` (requires Cancun) and will not compile for EVM "paris"
-// Use:
-// - Solidity 0.8.20
-// - EVM Version = Paris
-// - OpenZeppelin v4.9.6 imports (no `mcopy`)
 pragma solidity ^0.8.20;
 
 import "https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v4.9.6/contracts/token/ERC721/extensions/ERC721URIStorage.sol";

@@ -7,14 +7,13 @@
 //   MIN_RELAYER_BALANCE   optional  stop issuing below this many MSTC (default 0.05)
 //   RECEIPT_WAIT_MS       optional  how long /api/mint waits for confirmation before returning
 //                                   "pending" (default 8000; the client then polls /api/status)
-//   RPC_URL, EVENT_ID     optional
+//   RPC_URL               optional
 const crypto = require("crypto");
 const { JsonRpcProvider, Wallet, NonceManager, Contract, parseEther, formatEther, keccak256, toUtf8Bytes } = require("ethers");
 const contractInfo = require("../src/contract.json");
 
 const cfg = {
   rpc: process.env.RPC_URL || contractInfo.rpc,
-  eventId: (process.env.EVENT_ID || "campusverse-2026").slice(0, 64),
   minBalance: parseEther(process.env.MIN_RELAYER_BALANCE || "0.05"),
   receiptWaitMs: Number(process.env.RECEIPT_WAIT_MS || 8000)
 };
@@ -107,7 +106,7 @@ function errorName(e) {
 // ---------------------------------------------------------------- reads
 async function certificateResponse(tokenId, extra = {}) {
   const { reader } = getClients();
-  const c = await reader.getCertificate(tokenId);
+  const [c, owner] = await Promise.all([reader.getCertificate(tokenId), reader.ownerOf(tokenId)]);
   return {
     status: "confirmed",
     tokenId: Number(tokenId),
@@ -116,7 +115,7 @@ async function certificateResponse(tokenId, extra = {}) {
     studentName: c.studentName,
     collegeId: c.collegeId,
     collegeName: c.collegeName,
-    recipient: c.mintedTo,
+    recipient: owner,
     revoked: c.revoked,
     ...extra
   };

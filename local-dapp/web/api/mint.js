@@ -55,23 +55,11 @@ async function processMint(b) {
   if (recipient.toLowerCase() === wallet.address.toLowerCase()) {
     return { code: 400, body: { error: "Enter your own wallet address, not the issuer's." } };
   }
-  const issuedAt = new Date().toISOString();
-  const metadata = {
-    name: `Certificate — ${studentName}`,
-    description: `Certificate of completion for ${studentName}, ${college.name}. Issued on MST Blockchain.`,
-    attributes: [
-      { trait_type: "Student", value: studentName },
-      { trait_type: "College", value: college.name },
-      { trait_type: "College ID", value: college.collegeId },
-      { trait_type: "Event", value: L.cfg.eventId },
-      { trait_type: "Issued On", value: issuedAt }
-    ]
-  };
-  const tokenURI = "data:application/json;base64," + Buffer.from(JSON.stringify(metadata)).toString("base64");
 
+  // v4 builds the NFT metadata on-chain from the stored record — nothing else to send.
   // 4. Send (nonce-safe), then wait briefly for confirmation.
   const tx = await L.sendWithRetry(() =>
-    contract.issueCertificate(recipient, studentName, collegeNumber, studentKey, L.cfg.eventId, dataHash, tokenURI)
+    contract.issueCertificate(recipient, studentName, collegeNumber, studentKey, dataHash)
   );
   const receipt = await Promise.race([
     tx.wait(),
@@ -100,6 +88,7 @@ async function handler(req, res) {
 
   const studentName = L.cleanName(b.studentName);
   if (!studentName || studentName.length > 100) return res.status(400).json({ error: "Student name required (max 100 characters)" });
+  if (/["\\]/.test(studentName)) return res.status(400).json({ error: 'Name cannot contain " or \\ characters' });
   const usn = L.normalizeUsn(b.usn);
   if (!L.USN_RE.test(usn)) return res.status(400).json({ error: "Enter a valid USN / Roll No. (5–20 letters and digits)" });
   const collegeNumber = Number(b.collegeNumber);

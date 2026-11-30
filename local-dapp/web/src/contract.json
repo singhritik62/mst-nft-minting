@@ -1,6 +1,6 @@
 {
-  "version": 3,
-  "address": "0x4a840Aa52276b8d33baB7D17F9235E70b6127865",
+  "version": 4,
+  "address": "0xc7978f708596974f5b65fCC3D616a55AFBde7Ea5",
   "chainId": 4646,
   "rpc": "https://mariorpc.mstblockchain.com",
   "explorer": "https://mstscan.com",
@@ -217,25 +217,6 @@
       "anonymous": false,
       "inputs": [
         {
-          "indexed": false,
-          "internalType": "uint256",
-          "name": "_fromTokenId",
-          "type": "uint256"
-        },
-        {
-          "indexed": false,
-          "internalType": "uint256",
-          "name": "_toTokenId",
-          "type": "uint256"
-        }
-      ],
-      "name": "BatchMetadataUpdate",
-      "type": "event"
-    },
-    {
-      "anonymous": false,
-      "inputs": [
-        {
           "indexed": true,
           "internalType": "uint256",
           "name": "tokenId",
@@ -251,30 +232,6 @@
           "indexed": false,
           "internalType": "string",
           "name": "certificateId",
-          "type": "string"
-        },
-        {
-          "indexed": false,
-          "internalType": "string",
-          "name": "studentId",
-          "type": "string"
-        },
-        {
-          "indexed": false,
-          "internalType": "string",
-          "name": "studentName",
-          "type": "string"
-        },
-        {
-          "indexed": false,
-          "internalType": "string",
-          "name": "collegeId",
-          "type": "string"
-        },
-        {
-          "indexed": false,
-          "internalType": "string",
-          "name": "collegeName",
           "type": "string"
         }
       ],
@@ -367,19 +324,6 @@
         }
       ],
       "name": "DailyCapChanged",
-      "type": "event"
-    },
-    {
-      "anonymous": false,
-      "inputs": [
-        {
-          "indexed": false,
-          "internalType": "uint256",
-          "name": "_tokenId",
-          "type": "uint256"
-        }
-      ],
-      "name": "MetadataUpdate",
       "type": "event"
     },
     {
@@ -549,33 +493,7 @@
     },
     {
       "inputs": [],
-      "name": "MAX_EVENT_LEN",
-      "outputs": [
-        {
-          "internalType": "uint256",
-          "name": "",
-          "type": "uint256"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
       "name": "MAX_NAME_LEN",
-      "outputs": [
-        {
-          "internalType": "uint256",
-          "name": "",
-          "type": "uint256"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
-      "name": "MAX_URI_LEN",
       "outputs": [
         {
           "internalType": "uint256",
@@ -744,29 +662,9 @@
               "type": "string"
             },
             {
-              "internalType": "string",
-              "name": "eventId",
-              "type": "string"
-            },
-            {
-              "internalType": "bytes32",
-              "name": "dataHash",
-              "type": "bytes32"
-            },
-            {
-              "internalType": "bytes32",
-              "name": "studentKey",
-              "type": "bytes32"
-            },
-            {
               "internalType": "uint256",
               "name": "issueDate",
               "type": "uint256"
-            },
-            {
-              "internalType": "address",
-              "name": "mintedTo",
-              "type": "address"
             },
             {
               "internalType": "bool",
@@ -774,12 +672,17 @@
               "type": "bool"
             },
             {
+              "internalType": "bytes32",
+              "name": "studentKey",
+              "type": "bytes32"
+            },
+            {
               "internalType": "string",
               "name": "revokeReason",
               "type": "string"
             }
           ],
-          "internalType": "struct WorkshopCertificateNFTV3.Certificate",
+          "internalType": "struct WorkshopCertificateNFTV4.Certificate",
           "name": "",
           "type": "tuple"
         }
@@ -825,7 +728,7 @@
               "type": "bool"
             }
           ],
-          "internalType": "struct WorkshopCertificateNFTV3.College",
+          "internalType": "struct WorkshopCertificateNFTV4.College",
           "name": "",
           "type": "tuple"
         }
@@ -871,7 +774,7 @@
               "type": "bool"
             }
           ],
-          "internalType": "struct WorkshopCertificateNFTV3.College",
+          "internalType": "struct WorkshopCertificateNFTV4.College",
           "name": "",
           "type": "tuple"
         }
@@ -1006,19 +909,9 @@
           "type": "bytes32"
         },
         {
-          "internalType": "string",
-          "name": "eventId",
-          "type": "string"
-        },
-        {
           "internalType": "bytes32",
           "name": "dataHash",
           "type": "bytes32"
-        },
-        {
-          "internalType": "string",
-          "name": "tokenURI_",
-          "type": "string"
         }
       ],
       "name": "issueCertificate",
@@ -1311,24 +1204,6 @@
     {
       "inputs": [
         {
-          "internalType": "uint256",
-          "name": "tokenId",
-          "type": "uint256"
-        },
-        {
-          "internalType": "string",
-          "name": "uri",
-          "type": "string"
-        }
-      ],
-      "name": "setTokenURI",
-      "outputs": [],
-      "stateMutability": "nonpayable",
-      "type": "function"
-    },
-    {
-      "inputs": [
-        {
           "internalType": "bytes4",
           "name": "interfaceId",
           "type": "bytes4"
@@ -1362,7 +1237,7 @@
       "inputs": [
         {
           "internalType": "string",
-          "name": "",
+          "name": "certificateId",
           "type": "string"
         }
       ],
