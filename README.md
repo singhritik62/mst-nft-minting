@@ -15,7 +15,6 @@ image is generated from the official template with the student's name.
 | Network | MST Mainnet · chain ID 4646 · RPC `https://mariorpc.mstblockchain.com` · explorer https://mstscan.com |
 | Standard | ERC-721 (soulbound) · `Workshop Certificate` / `WCCERT` |
 | Admin + issuer (relayer) | `0xd39E77422301B8D5f4e7a55aB316295E588881c5` — signs every claim (key on Vercel) **and** administers (colleges, cap, pause, roles) |
-| Backup admin | `0x9B18dAF9b545Bf77eE2Fc699251c40D69C3a3e3e` — keep offline; can remove the relayer's roles if its key is ever exposed |
 | Compiler | Solidity 0.8.30 · EVM `osaka` · OpenZeppelin Contracts 5.6.1 |
 | ABI | [`abi/WorkshopCertificateNFT.v4.json`](abi/WorkshopCertificateNFT.v4.json) |
 
@@ -64,7 +63,7 @@ corner. The QR opens `/?verify=CERT-…`, which reads the chain and shows **Auth
 | Risk | Protection |
 |---|---|
 | Forged certificates | Only `ISSUER_ROLE` can mint; there is no public mint |
-| Leaked relayer key | The relayer wallet is also an admin (by choice), so a leak is serious: use the backup admin `0x9B18…` to revoke its roles and pause. Daily cap limits damage until then |
+| Leaked relayer key | The relayer wallet is the only admin (by choice), so a leak means full control is lost — keep the key only in `.env` and Vercel, and move funds/roles at the first sign of exposure. Daily cap limits damage until then |
 | Double claim / retries | Request ID → `dataHash`, unique on-chain; a retry returns the existing certificate |
 | One student, many claims | `studentKey = HMAC(USN_SALT, college:USN)`, unique on-chain. The USN itself is never stored on-chain |
 | Bots draining the relayer | Per-IP limit (10/min), per-USN cooldown (5 / 10 min), on-chain daily cap (default 500) |
@@ -108,8 +107,7 @@ index.js, Verify.js, utils/, child/   original frontend integration (uses the re
 ```
 RPC_URL=https://mariorpc.mstblockchain.com
 CHAIN_ID=4646
-PRIVATE_KEY=            # admin / deployer — keep OFF Vercel
-RELAYER_PRIVATE_KEY=    # issuer wallet, must differ from PRIVATE_KEY
+RELAYER_PRIVATE_KEY=    # 0xd39E… — admin + issuer + deployer (also on Vercel)
 USN_SALT=               # random secret, 16+ chars — NEVER change after launch
 ```
 
@@ -121,12 +119,12 @@ so a push can never replace production with a build of the wrong folder.
 
 | Variable | Required | Notes |
 |---|---|---|
-| `RELAYER_PRIVATE_KEY` | yes | issuer wallet key |
+| `RELAYER_PRIVATE_KEY` | yes | admin + issuer wallet key (0xd39E…) |
 | `USN_SALT` | yes | same value as `.env`; changing it breaks one-per-USN |
 | `MIN_RELAYER_BALANCE` | no | default `0.05` MSTC |
 | `RECEIPT_WAIT_MS` | no | default `8000` |
 
-The admin key (`PRIVATE_KEY`) must **not** be set on Vercel.
+`PRIVATE_KEY` is no longer used by this project.
 
 ## Commands
 

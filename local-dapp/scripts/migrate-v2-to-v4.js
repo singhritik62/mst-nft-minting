@@ -1,6 +1,6 @@
 // Migrates v2 certificates (listed in exports/migration-plan.json) to the live v4 contract.
 //
-//   node scripts/migrate-v2-to-v4.js            (run from local-dapp; uses PRIVATE_KEY = admin)
+//   node scripts/migrate-v2-to-v4.js            (run from local-dapp; uses RELAYER_PRIVATE_KEY = admin + issuer 0xd39E…)
 //
 // - Admin temporarily grants itself ISSUER_ROLE, issues, then renounces the role.
 // - Idempotent: dataHash = keccak("migrate-v2:<contract>:<v2 tokenId>") — the contract refuses a
@@ -21,13 +21,13 @@ const norm = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
 async function main() {
   const provider = new JsonRpcProvider(info.rpc, undefined, { staticNetwork: true });
-  const pk = process.env.PRIVATE_KEY.trim();
+  const pk = process.env.RELAYER_PRIVATE_KEY.trim();
   const wallet = new Wallet(pk.startsWith("0x") ? pk : "0x" + pk, provider);
   const signer = new NonceManager(wallet);
   const c = new Contract(info.address, info.abi, signer);
   const ISSUER = await c.ISSUER_ROLE();
 
-  if (!(await c.hasRole(await c.DEFAULT_ADMIN_ROLE(), wallet.address))) throw new Error("PRIVATE_KEY is not the v4 admin");
+  if (!(await c.hasRole(await c.DEFAULT_ADMIN_ROLE(), wallet.address))) throw new Error("RELAYER_PRIVATE_KEY is not a v4 admin");
   const startBal = await provider.getBalance(wallet.address);
   console.log(`v4 ${info.address} | admin ${wallet.address} | balance ${formatEther(startBal)} MSTC | ${plan.length} to migrate`);
 

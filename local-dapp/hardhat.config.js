@@ -1,6 +1,8 @@
 require("@nomicfoundation/hardhat-ethers");
 require("dotenv").config({ path: require("path").join(__dirname, "..", ".env") });
-const pk = process.env.PRIVATE_KEY ? [process.env.PRIVATE_KEY.startsWith("0x") ? process.env.PRIVATE_KEY : "0x" + process.env.PRIVATE_KEY] : [];
+// Deployer/admin for `--network mst`: the admin + relayer wallet 0xd39E… (RELAYER_PRIVATE_KEY).
+const DEPLOYER_KEY = process.env.RELAYER_PRIVATE_KEY || "";
+const pk = DEPLOYER_KEY ? [DEPLOYER_KEY.trim().startsWith("0x") ? DEPLOYER_KEY.trim() : "0x" + DEPLOYER_KEY.trim()] : [];
 module.exports = {
   solidity: { version: "0.8.30", settings: { evmVersion: "osaka", optimizer: { enabled: true, runs: 200 }, viaIR: true } },
   mocha: { timeout: 60000 },

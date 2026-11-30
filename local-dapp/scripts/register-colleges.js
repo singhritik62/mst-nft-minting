@@ -21,7 +21,7 @@ const COLLEGES = [
 
 (async () => {
   const provider = new JsonRpcProvider(info.rpc, undefined, { staticNetwork: true });
-  const pk = process.env.PRIVATE_KEY.trim();
+  const pk = process.env.RELAYER_PRIVATE_KEY.trim(); // 0xd39E… (admin + issuer)
   const wallet = new Wallet(pk.startsWith("0x") ? pk : "0x" + pk, provider);
   const c = new Contract(info.address, info.abi, new NonceManager(wallet));
   const start = await provider.getBalance(wallet.address);

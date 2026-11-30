@@ -13,7 +13,7 @@ Copy `CertificateMinting/` over the page's folder in the main site repo, and cop
 | Student signs + pays gas; faucet drip only for 0-balance wallets | **Relayer pays gas**; student only connects a wallet (NFT goes there) |
 | Image + metadata pinned to Pinata (500-pin free cap) | Metadata built **on-chain**; image drawn in the browser — no Pinata |
 | QR carried the whole payload (dense, failed scans; "data mismatch" on edited links) | QR = short link `/nft-minting/verify/<certificate ID>`; verify reads the chain |
-| Contract owner = faucet hot wallet | Admin + relayer `0xd39E…81c5`, with backup admin `0x9B18…3e3e` |
+| Contract owner = faucet hot wallet | Single admin + relayer wallet `0xd39E…81c5` |
 
 New field on the form: **USN / Roll No.** (never stored on-chain — only an HMAC fingerprint).
 Retries are safe: the same request never mints twice. If a USN already has a certificate, the
@@ -49,7 +49,7 @@ page shows it and offers the download.
 | 10 | COL-0010 | Rajarambapu Institute of Technology |
 
 **Adding a new event:** register the college in the admin panel at https://mst-nft-minting.vercel.app
-(connect `0xd39E…81c5` or the backup admin `0x9B18…3e3e`), then add the event here with the new `collegeNumber` and its template image.
+(connect `0xd39E…81c5`), then add the event here with the new `collegeNumber` and its template image.
 
 ## Requirements in the main site
 
