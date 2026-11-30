@@ -7,6 +7,7 @@
   "networkName": "MST Mainnet",
   "currency": "MSTC",
   "publicSite": "https://mst-nft-minting.vercel.app",
+  "deployBlock": 22668617,
   "abi": [
     {
       "inputs": [

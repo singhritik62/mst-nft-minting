@@ -550,9 +550,9 @@ function App() {
         body: JSON.stringify({ studentName: name, usn: usnNorm, collegeNumber: Number(collegeNumber), recipient: recipient.trim(), requestId })
       });
       const j = await res.json().catch(() => ({ error: `Relayer error ${res.status}` }));
-      if (res.status === 409 && j.status === "already_claimed") {
+      if (res.status === 409 && (j.status === "already_claimed" || j.status === "wallet_claimed")) {
         setPhase("");
-        setClaimed(j.certificate);
+        setClaimed(j.certificate ? { ...j.certificate, reason: j.status } : null);
         return;
       }
       if (!res.ok && res.status !== 202) throw new Error(j.error || `Relayer error ${res.status}`);
@@ -635,7 +635,11 @@ function App() {
             {error && <div style={{ color: "#f66", margin: "12px 0" }}>{error}</div>}
             {claimed && (
               <div style={{ background: "#2a1a00", border: "1px solid #a70", borderRadius: 10, padding: 14, marginTop: 14 }}>
-                <b style={{ color: "#fc0" }}>A certificate has already been issued for this USN.</b>
+                <b style={{ color: "#fc0" }}>
+                  {claimed.reason === "wallet_claimed"
+                    ? "This wallet already has a certificate for this college (one per wallet per event)."
+                    : "A certificate has already been issued for this USN."}
+                </b>
                 <div style={{ fontSize: 14, marginTop: 6 }}>
                   {claimed.studentName} · <span style={S.mono}>{claimed.certificateId}</span> · {claimed.collegeName}
                 </div>

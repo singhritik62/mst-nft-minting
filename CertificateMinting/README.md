@@ -8,7 +8,7 @@ Copy `CertificateMinting/` over the page's folder in the main site repo, and cop
 
 | Before (original contract `0x870B…1e5f`) | Now (v4 `0xc7978f70…7Ea5` + gasless relayer) |
 |---|---|
-| One certificate **per wallet per event** — students sharing a wallet were blocked (~71 failed tx) | One certificate **per USN** — shared wallets are fine |
+| One certificate **per wallet per event** only, and failures were opaque (~71 failed tx) | One per **USN** per event (on-chain) **and** one per **wallet** per event (relayer) — clear message instead of a failed tx |
 | Certificate ID predicted in the browser — concurrent mints collided (10 failed tx) | IDs generated **on-chain** (`CERT-COL0001-000001`, `STU-…`, `COL-…`) |
 | Student signs + pays gas; faucet drip only for 0-balance wallets | **Relayer pays gas**; student only connects a wallet (NFT goes there) |
 | Image + metadata pinned to Pinata (500-pin free cap) | Metadata built **on-chain**; image drawn in the browser — no Pinata |

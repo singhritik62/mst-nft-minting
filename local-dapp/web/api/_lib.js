@@ -155,6 +155,33 @@ function parseBody(req) {
 
 const resetForTests = () => { clients = undefined; hits.clear(); queue = Promise.resolve(); };
 
+// ---------------------------------------------------------------- one per wallet per college
+// v4 emits CertificateMinted(tokenId, recipient indexed, certificateId). The relayer looks up the
+// wallet's certificates through those events (fast: indexed topic) and refuses a second, non-revoked
+// certificate for the same college. Certificates are soulbound, so the recipient still holds them.
+const LOG_CHUNK = 500000;
+async function walletCertificateForCollege(recipient, collegeId) {
+  const { provider, reader } = getClients();
+  const ev = reader.interface.getEvent("CertificateMinted");
+  const topicWallet = "0x" + recipient.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+  const head = await provider.getBlockNumber();
+  const ids = [];
+  for (let from = Number(contractInfo.deployBlock || 0); from <= head; from += LOG_CHUNK) {
+    const logs = await provider.getLogs({
+      address: contractInfo.address,
+      fromBlock: from,
+      toBlock: Math.min(from + LOG_CHUNK - 1, head),
+      topics: [ev.topicHash, null, topicWallet]
+    });
+    for (const l of logs) ids.push(BigInt(l.topics[1]));
+  }
+  for (const id of ids) {
+    const c = await reader.getCertificate(id);
+    if (!c.revoked && c.collegeId === collegeId) return Number(id);
+  }
+  return 0;
+}
+
 // ---------------------------------------------------------------- CORS
 // The live page on mstblockchain.com calls this relayer cross-origin.
 const ALLOWED_ORIGINS = new Set([
@@ -183,6 +210,6 @@ function cors(req, res) {
 }
 
 module.exports = {
-  cors, cfg, configError, getClients, cleanName, normalizeUsn, USN_RE, REQUEST_ID_RE, studentKeyFor, dataHashFor,
+  walletCertificateForCollege, cors, cfg, configError, getClients, cleanName, normalizeUsn, USN_RE, REQUEST_ID_RE, studentKeyFor, dataHashFor,
   rateLimited, clientIp, sendWithRetry, errorName, certificateResponse, health, parseBody, resetForTests
 };

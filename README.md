@@ -65,7 +65,7 @@ corner. The QR opens `/?verify=CERT-…`, which reads the chain and shows **Auth
 | Forged certificates | Only `ISSUER_ROLE` can mint; there is no public mint |
 | Leaked relayer key | The relayer wallet is the only admin (by choice), so a leak means full control is lost — keep the key only in `.env` and Vercel, and move funds/roles at the first sign of exposure. Daily cap limits damage until then |
 | Double claim / retries | Request ID → `dataHash`, unique on-chain; a retry returns the existing certificate |
-| One student, many claims | `studentKey = HMAC(USN_SALT, college:USN)`, unique on-chain. The USN itself is never stored on-chain |
+| One student, many claims | `studentKey = HMAC(USN_SALT, college:USN)`, unique on-chain (USN never stored on-chain), **and** one certificate per wallet per college/event, checked by the relayer from `CertificateMinted` events (revoked ones don't count) |
 | Bots draining the relayer | Per-IP limit (10/min), per-USN cooldown (5 / 10 min), on-chain daily cap (default 500) |
 | Relayer running out of gas | Refuses to send below `MIN_RELAYER_BALANCE`; `/api/health` returns 503 and the admin panel shows a red alert |
 | Nonce collisions | Transactions are sent one at a time per instance; nonce errors are retried with a fresh nonce |

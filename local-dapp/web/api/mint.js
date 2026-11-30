@@ -11,6 +11,8 @@
 //   * Idempotent: requestId -> dataHash; the contract refuses a second mint for the same dataHash,
 //     and a retried request returns the existing certificate.
 //   * One per student: HMAC(college, USN) studentKey enforced on-chain.
+//   * One per wallet per college/event: checked from the contract's CertificateMinted events.
+//   409 { status: "wallet_claimed", certificate }       this wallet already has one for this event
 //   * Drain protection: per-IP and per-USN rate limits + on-chain daily cap
 //     + refuses to send when the relayer balance is below MIN_RELAYER_BALANCE.
 //   * Nonce-safe: sequential sending per instance, retry on nonce errors.
@@ -18,6 +20,18 @@ const { isAddress } = require("ethers");
 const L = require("./_lib");
 
 const inflight = new Map(); // requestId -> Promise<{code, body}> (same-instance duplicate submits share one mint)
+
+// Claims for the same wallet + college run one after another (per instance), so two simultaneous
+// requests with different USNs can't both pass the one-per-wallet check.
+const walletLocks = new Map();
+function withWalletLock(key, fn) {
+  const prev = walletLocks.get(key) || Promise.resolve();
+  const run = prev.then(fn, fn);
+  const tail = run.catch(() => {});
+  walletLocks.set(key, tail);
+  tail.then(() => { if (walletLocks.get(key) === tail) walletLocks.delete(key); });
+  return run;
+}
 
 async function processMint(b) {
   const { wallet, reader, contract } = L.getClients();
@@ -54,6 +68,19 @@ async function processMint(b) {
   const recipient = b.recipient;
   if (recipient.toLowerCase() === wallet.address.toLowerCase()) {
     return { code: 400, body: { error: "Enter your own wallet address, not the issuer's." } };
+  }
+
+  // 3b. One certificate per wallet per college/event (revoked ones don't count).
+  const walletToken = await L.walletCertificateForCollege(recipient, college.collegeId);
+  if (walletToken) {
+    return {
+      code: 409,
+      body: {
+        status: "wallet_claimed",
+        error: "This wallet already has a certificate for this event. Each wallet can hold one certificate per event.",
+        certificate: await L.certificateResponse(walletToken)
+      }
+    };
   }
 
   // v4 builds the NFT metadata on-chain from the stored record — nothing else to send.
@@ -106,7 +133,8 @@ async function handler(req, res) {
 
   const key = String(b.requestId).toLowerCase();
   if (!inflight.has(key)) {
-    inflight.set(key, processMint(b).finally(() => setTimeout(() => inflight.delete(key), 60_000)));
+    const lockKey = `${collegeNumber}:${String(b.recipient).toLowerCase()}`;
+    inflight.set(key, withWalletLock(lockKey, () => processMint(b)).finally(() => setTimeout(() => inflight.delete(key), 60_000)));
   }
 
   try {
@@ -140,4 +168,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-module.exports._resetForTests = () => { inflight.clear(); L.resetForTests(); };
+module.exports._resetForTests = () => { inflight.clear(); walletLocks.clear(); L.resetForTests(); };

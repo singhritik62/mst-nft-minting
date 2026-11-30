@@ -1,6 +1,6 @@
 // Client for the gasless certificate relayer (see local-dapp/web/api in the NFT MST repo).
 //   claimCertificate() -> { status: "confirmed", ...certificate } | { status: "pending", txHash }
-//                         | { status: "already_claimed", certificate }
+//                         | { status: "already_claimed" | "wallet_claimed", certificate }
 import { RELAYER_URL } from "../config";
 
 async function readJson(res) {
@@ -14,7 +14,7 @@ export async function claimCertificate({ studentName, usn, collegeNumber, recipi
     body: JSON.stringify({ studentName, usn, collegeNumber, recipient, requestId })
   });
   const body = await readJson(res);
-  if (res.status === 409 && body.status === "already_claimed") return body;
+  if (res.status === 409 && (body.status === "already_claimed" || body.status === "wallet_claimed")) return body;
   if (res.status === 202) return { status: "pending", ...body };
   if (!res.ok) throw new Error(body.error || `Relayer error ${res.status}`);
   return body;

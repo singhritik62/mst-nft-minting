@@ -15,7 +15,7 @@ import CertificatePreviewCard from "./child/CertificatePreviewCard";
 // Certificates are issued on the v4 contract by a gasless relayer:
 //  - the student connects a wallet (the NFT is sent there) and enters name + USN
 //  - the relayer pays gas and mints; no faucet, no IPFS uploads, no wallet signature
-//  - one certificate per USN per college (enforced on-chain), so shared wallets work
+//  - one certificate per USN per college (on-chain) and one per wallet per event (relayer)
 //  - retries are safe: the same request ID never mints twice
 
 const STEP = {
@@ -138,10 +138,10 @@ const CertificateMinting = () => {
         requestId
       });
 
-      if (result.status === "already_claimed") {
+      if (result.status === "already_claimed" || result.status === "wallet_claimed") {
         toast.dismiss("mint");
         setPhase("");
-        setAlreadyClaimed(result.certificate || null);
+        setAlreadyClaimed(result.certificate ? { ...result.certificate, reason: result.status } : null);
         return;
       }
 
@@ -314,7 +314,10 @@ const CertificateMinting = () => {
             {alreadyClaimed && (
               <div className="rounded-lg border border-yellow-600/50 bg-yellow-600/10 text-yellow-200 text-sm px-4 py-3 flex flex-col gap-2">
                 <span className="flex items-center gap-2 font-semibold">
-                  {reactIcons.badgeCheck} A certificate has already been issued for this USN.
+                  {reactIcons.badgeCheck}{" "}
+                  {alreadyClaimed.reason === "wallet_claimed"
+                    ? "This wallet already has a certificate for this event (one per wallet per event)."
+                    : "A certificate has already been issued for this USN."}
                 </span>
                 <span className="text-white/70">
                   {alreadyClaimed.studentName} · <span className="font-mono">{alreadyClaimed.certificateId}</span>

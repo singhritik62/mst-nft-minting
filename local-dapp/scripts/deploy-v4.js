@@ -43,7 +43,8 @@ async function main() {
 
   const art = await hre.artifacts.readArtifact("WorkshopCertificateNFTV4");
   const net = NETWORKS[chainId] || { rpc: hre.network.config.url, explorer: "", networkName: hre.network.name };
-  const info = { version: 4, address, chainId, ...net, abi: art.abi };
+  const deployBlock = (await c.deploymentTransaction().wait()).blockNumber; // relayer scans events from here
+  const info = { version: 4, address, chainId, ...net, deployBlock, abi: art.abi };
   fs.writeFileSync(path.join(__dirname, "..", "web", "src", "contract.json"), JSON.stringify(info, null, 2));
   fs.writeFileSync(path.join(__dirname, "..", "..", "abi", "WorkshopCertificateNFT.v4.json"), JSON.stringify(art.abi, null, 2));
   console.log("Wrote web/src/contract.json and abi/WorkshopCertificateNFT.v4.json");
